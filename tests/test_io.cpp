@@ -21,6 +21,9 @@ int main() {
     bool refused = false;
     try { jtfcl::exportWav(a, wav, wav, 24); } catch (const std::exception&) { refused = true; }
     CHECK(refused);
+    jtfcl::exportWav(a, wav, {}, 24, id);
+    CHECK(jtfcl::loadAudio(wav).watermarkId == id);
+    CHECK(!jtfcl::isWatermarkId("jtfcl-abc"));
     auto pf = dir.getChildFile("p.jtfcl");
     jtfcl::Project { id, wav.getFullPathName(), 48000.0, 24, 2 }.save(pf);
     CHECK(jtfcl::Project::load(pf).watermarkId == id);

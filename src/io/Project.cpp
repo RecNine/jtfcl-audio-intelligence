@@ -30,6 +30,10 @@ juce::String makeWatermarkId(int digits) {
   for (int i = 0; i < digits; ++i) s << secureDigit();
   return s;
 }
+bool isWatermarkId(const juce::String& s) {
+  const auto digits = s.substring(6);
+  return s.startsWith("jtfcl-") && digits.length() >= 8 && digits.length() <= 32 && digits.containsOnly("0123456789");
+}
 IdRegistry::IdRegistry(const juce::File& file) {
   file.getParentDirectory().createDirectory();
   if (sqlite3_open(file.getFullPathName().toRawUTF8(), &db) != SQLITE_OK
@@ -60,9 +64,12 @@ AudioData loadAudio(const juce::File& file) {
   require(r->lengthInSamples > 0 && r->lengthInSamples <= (1 << 28), "File is empty or too long");
   AudioData d { {(int) r->numChannels, (int) r->lengthInSamples}, r->sampleRate, (int) r->bitsPerSample };
   require(r->read(&d.buffer, 0, d.buffer.getNumSamples(), 0, true, true), "Read error");
+  d.metadata = r->metadataValues;
+  const auto ref = d.metadata[juce::WavAudioFormat::bwavOriginatorRef];
+  if (isWatermarkId(ref)) d.watermarkId = ref;
   return d;
 }
-void exportWav(const AudioData& d, const juce::File& target, const juce::File& source, int bits) {
+void exportWav(const AudioData& d, const juce::File& target, const juce::File& source, int bits, const juce::String& id) {
   require(target != source, "The original file must not be overwritten");
   require(bits == 16 || bits == 24 || bits == 32, "Invalid bit depth");
   juce::TemporaryFile tmp(target);
@@ -70,7 +77,15 @@ void exportWav(const AudioData& d, const juce::File& target, const juce::File& s
     std::unique_ptr<juce::OutputStream> out(tmp.getFile().createOutputStream());
     require(out != nullptr, "Cannot write file");
     juce::WavAudioFormat wav;
-    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(out.get(), d.sampleRate, (unsigned) d.buffer.getNumChannels(), bits, {}, 0));
+    auto meta = d.metadata;
+    if (id.isNotEmpty()) {
+      require(isWatermarkId(id), "Invalid watermark ID");
+      meta.set(juce::WavAudioFormat::bwavOriginatorRef, id);
+      // JUCE writes no bext chunk if the reference is the only field set.
+      if (meta[juce::WavAudioFormat::bwavOriginator].isEmpty())
+        meta.set(juce::WavAudioFormat::bwavOriginator, "JTFCL");
+    }
+    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(out.get(), d.sampleRate, (unsigned) d.buffer.getNumChannels(), bits, meta, 0));
     require(w != nullptr, "Cannot create WAV writer");
     out.release(); // writer owns the stream
     require(w->writeFromAudioSampleBuffer(d.buffer, 0, d.buffer.getNumSamples()), "Write error");

@@ -10,7 +10,9 @@ public:
     for (auto* b : { &import, &open, &save, &render }) addAndMakeVisible(b);
     import.onClick = [this] { choose("*.wav;*.aif;*.aiff;*.flac;*.mp3", false, [this](File f) {
       auto d = jtfcl::loadAudio(f);
-      project = { registry.create(), f.getFullPathName(), d.sampleRate, d.bits, d.buffer.getNumChannels() };
+      auto id = d.watermarkId;
+      if (id.isEmpty()) id = registry.create(); else registry.reserve(id);
+      project = { id, f.getFullPathName(), d.sampleRate, d.bits, d.buffer.getNumChannels() };
       show(std::move(d));
     }); };
     open.onClick = [this] { choose("*.jtfcl", false, [this](File f) {
@@ -21,7 +23,7 @@ public:
     }); };
     save.onClick = [this] { choose("*.jtfcl", true, [this](File f) { project.save(f.withFileExtension("jtfcl")); }); };
     render.onClick = [this] { choose("*.wav", true, [this](File f) {
-      jtfcl::exportWav(audio, f.withFileExtension("wav"), File(project.sourcePath), 24);
+      jtfcl::exportWav(audio, f.withFileExtension("wav"), File(project.sourcePath), 24, project.watermarkId);
     }); };
     save.setEnabled(false); render.setEnabled(false);
     setSize(900, 480);

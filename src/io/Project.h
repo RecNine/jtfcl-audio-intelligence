@@ -12,9 +12,10 @@ public:
 private:
   ::sqlite3* db = nullptr;
 };
-struct AudioData { juce::AudioBuffer<float> buffer; double sampleRate = 0; int bits = 0; };
+struct AudioData { juce::AudioBuffer<float> buffer; double sampleRate = 0; int bits = 0; juce::StringPairArray metadata {}; juce::String watermarkId {}; };
+bool isWatermarkId(const juce::String&);
 AudioData loadAudio(const juce::File&);
-void exportWav(const AudioData&, const juce::File& target, const juce::File& source, int bits);
+void exportWav(const AudioData&, const juce::File& target, const juce::File& source, int bits, const juce::String& id = {});
 struct Project {
   juce::String watermarkId, sourcePath;
   double sampleRate = 0; int bits = 0, channels = 0;
