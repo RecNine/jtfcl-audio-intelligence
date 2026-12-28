@@ -20,3 +20,13 @@ jobs:
       - run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'Windows' && '-DVCPKG_TARGET_TRIPLET=x64-windows-static-md' || '' }}
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure
+      - if: runner.os == 'macOS'
+        run: |
+          APP=$(find build/JTFCLApp_artefacts -type d -name "*.app" | head -1)
+          codesign --force --deep -s - "$APP"
+          ditto -c -k --keepParent "$APP" JTFCL-mac.zip
+      - if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v6
+        with:
+          name: JTFCL-${{ matrix.os }}
+          path: JTFCL-mac.zip
