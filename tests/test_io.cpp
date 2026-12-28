@@ -26,7 +26,15 @@ int main() {
     CHECK(!jtfcl::isWatermarkId("jtfcl-abc"));
     auto pf = dir.getChildFile("p.jtfcl");
     jtfcl::Project { id, wav.getFullPathName(), 48000.0, 24, 2 }.save(pf);
-    CHECK(jtfcl::Project::load(pf).watermarkId == id);
+    auto p = jtfcl::Project::load(pf);
+    CHECK(p.watermarkId == id && p.created.isNotEmpty() && p.softwareVersion == jtfcl::appVersion);
+    p.exports.add({ "t", "x.wav", 24 });
+    p.save(pf);
+    CHECK(jtfcl::Project::load(pf).exports.size() == 1);
+    CHECK(pf.replaceWithText("{\"schema\":1,\"watermarkId\":\"" + id + "\"}"));
+    CHECK(jtfcl::Project::load(pf).name == "p");
+    r.linkProject(id, pf);
+    CHECK(r.idFor(pf) == id);
   }
   dir.deleteRecursively();
   std::puts("OK");

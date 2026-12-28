@@ -37,7 +37,8 @@ bool isWatermarkId(const juce::String& s) {
 IdRegistry::IdRegistry(const juce::File& file) {
   file.getParentDirectory().createDirectory();
   if (sqlite3_open(file.getFullPathName().toRawUTF8(), &db) != SQLITE_OK
-      || sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS ids(id TEXT PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP)", nullptr, nullptr, nullptr) != SQLITE_OK) {
+      || sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS ids(id TEXT PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP);"
+         "CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY, id TEXT NOT NULL)", nullptr, nullptr, nullptr) != SQLITE_OK) {
     sqlite3_close(db);
     throw std::runtime_error("Cannot open ID database");
   }
@@ -54,6 +55,24 @@ bool IdRegistry::reserve(const juce::String& id) {
 }
 juce::String IdRegistry::create() {
   for (;;) { auto id = makeWatermarkId(); if (reserve(id)) return id; }
+}
+static juce::String query(::sqlite3* db, const char* sql, const juce::String& a, const juce::String& b = {}) {
+  sqlite3_stmt* st = nullptr;
+  require(sqlite3_prepare_v2(db, sql, -1, &st, nullptr) == SQLITE_OK, "Database error");
+  sqlite3_bind_text(st, 1, a.toRawUTF8(), -1, SQLITE_TRANSIENT);
+  if (b.isNotEmpty()) sqlite3_bind_text(st, 2, b.toRawUTF8(), -1, SQLITE_TRANSIENT);
+  const int rc = sqlite3_step(st);
+  juce::String result;
+  if (rc == SQLITE_ROW) result = juce::String::fromUTF8(reinterpret_cast<const char*>(sqlite3_column_text(st, 0)));
+  sqlite3_finalize(st);
+  require(rc == SQLITE_ROW || rc == SQLITE_DONE, "Database error");
+  return result;
+}
+void IdRegistry::linkProject(const juce::String& id, const juce::File& f) {
+  query(db, "INSERT OR REPLACE INTO projects(path, id) VALUES(?, ?)", f.getFullPathName(), id);
+}
+juce::String IdRegistry::idFor(const juce::File& f) {
+  return query(db, "SELECT id FROM projects WHERE path = ?", f.getFullPathName());
 }
 AudioData loadAudio(const juce::File& file) {
   juce::AudioFormatManager fm;
@@ -92,20 +111,45 @@ void exportWav(const AudioData& d, const juce::File& target, const juce::File& s
   }
   require(tmp.overwriteTargetFileWithTemporary(), "Cannot replace target");
 }
-void Project::save(const juce::File& f) const {
+void Project::save(const juce::File& f) {
+  modified = juce::Time::getCurrentTime().toISO8601(true);
+  if (created.isEmpty()) created = modified;
+  softwareVersion = appVersion;
   auto* o = new juce::DynamicObject();
   juce::var v(o);
-  o->setProperty("schema", 1);
+  o->setProperty("schema", 2);
   o->setProperty("watermarkId", watermarkId);
   o->setProperty("source", sourcePath);
   o->setProperty("sampleRate", sampleRate);
   o->setProperty("bits", bits);
   o->setProperty("channels", channels);
+  o->setProperty("name", name);
+  o->setProperty("created", created);
+  o->setProperty("modified", modified);
+  o->setProperty("softwareVersion", softwareVersion);
+  juce::Array<juce::var> list;
+  for (const auto& e : exports) {
+    auto* x = new juce::DynamicObject();
+    x->setProperty("time", e.time);
+    x->setProperty("path", e.path);
+    x->setProperty("bits", e.bits);
+    list.add(juce::var(x));
+  }
+  o->setProperty("exports", list);
   require(f.replaceWithText(juce::JSON::toString(v)), "Cannot save project");
 }
 Project Project::load(const juce::File& f) {
   const auto v = juce::JSON::parse(f);
-  require((int) v["schema"] == 1, "Unknown or damaged project file");
-  return { v["watermarkId"].toString(), v["source"].toString(), v["sampleRate"], v["bits"], v["channels"] };
+  const int schema = v["schema"];
+  require(schema == 1 || schema == 2, "Unknown or damaged project file");
+  Project p { v["watermarkId"].toString(), v["source"].toString(), v["sampleRate"], v["bits"], v["channels"] };
+  // Schema 1 has none of the fields below.
+  p.name = v.getProperty("name", f.getFileNameWithoutExtension()).toString();
+  p.created = v.getProperty("created", "").toString();
+  p.modified = v.getProperty("modified", "").toString();
+  p.softwareVersion = v.getProperty("softwareVersion", "").toString();
+  if (const auto* list = v["exports"].getArray())
+    for (const auto& e : *list) p.exports.add({ e["time"].toString(), e["path"].toString(), e["bits"] });
+  return p;
 }
 }
