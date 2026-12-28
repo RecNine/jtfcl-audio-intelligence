@@ -13,17 +13,24 @@ public:
       auto id = d.watermarkId;
       if (id.isEmpty()) id = registry.create(); else registry.reserve(id);
       project = { id, f.getFullPathName(), d.sampleRate, d.bits, d.buffer.getNumChannels() };
+      project.name = f.getFileNameWithoutExtension();
+      projectFile = File();
       show(std::move(d));
     }); };
     open.onClick = [this] { choose("*.jtfcl", false, [this](File f) {
       auto p = jtfcl::Project::load(f);
       auto d = jtfcl::loadAudio(File(p.sourcePath));
       project = p;
+      projectFile = f;
+      registry.reserve(p.watermarkId);
+      registry.linkProject(p.watermarkId, f);
       show(std::move(d));
     }); };
-    save.onClick = [this] { choose("*.jtfcl", true, [this](File f) { project.save(f.withFileExtension("jtfcl")); }); };
+    save.onClick = [this] { choose("*.jtfcl", true, [this](File f) { saveProject(f.withFileExtension("jtfcl")); }); };
     render.onClick = [this] { choose("*.wav", true, [this](File f) {
       jtfcl::exportWav(audio, f.withFileExtension("wav"), File(project.sourcePath), 24, project.watermarkId);
+      project.exports.add({ Time::getCurrentTime().toISO8601(true), f.withFileExtension("wav").getFullPathName(), 24 });
+      if (projectFile != File()) saveProject(projectFile);
     }); };
     save.setEnabled(false); render.setEnabled(false);
     setSize(900, 480);
@@ -44,6 +51,11 @@ public:
   }
 private:
   void changeListenerCallback(ChangeBroadcaster*) override { repaint(); }
+  void saveProject(const File& f) {
+    project.save(f);
+    registry.linkProject(project.watermarkId, f);
+    projectFile = f;
+  }
   void show(jtfcl::AudioData d) {
     audio = std::move(d);
     thumb.setSource(new FileInputSource(File(project.sourcePath)));
@@ -67,6 +79,7 @@ private:
   std::unique_ptr<FileChooser> chooser;
   jtfcl::AudioData audio;
   jtfcl::Project project;
+  File projectFile;
 };
 class Window : public DocumentWindow {
 public:
@@ -82,7 +95,7 @@ public:
 class App : public JUCEApplication {
   std::unique_ptr<Window> window;
   const String getApplicationName() override { return "JTFCL Audio Intelligence"; }
-  const String getApplicationVersion() override { return "0.2.0"; }
+  const String getApplicationVersion() override { return jtfcl::appVersion; }
   void initialise(const String&) override { window = std::make_unique<Window>(); }
   void shutdown() override { window.reset(); }
 };
