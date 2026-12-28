@@ -9,23 +9,23 @@ public:
     thumb.addChangeListener(this);
     for (auto* b : { &import, &open, &save, &render }) addAndMakeVisible(b);
     import.onClick = [this] { choose("*.wav;*.aif;*.aiff;*.flac;*.mp3", false, [this](File f) {
-      auto d = jtfcl::loadAudio(f);
+      loadAsync(f, [this, f](jtfcl::AudioData d) {
       auto id = d.watermarkId;
       if (id.isEmpty()) id = registry.create(); else registry.reserve(id);
       project = { id, f.getFullPathName(), d.sampleRate, d.bits, d.buffer.getNumChannels() };
       project.name = f.getFileNameWithoutExtension();
       projectFile = File();
       show(std::move(d));
-    }); };
+    }); }); };
     open.onClick = [this] { choose("*.jtfcl", false, [this](File f) {
       auto p = jtfcl::Project::load(f);
-      auto d = jtfcl::loadAudio(File(p.sourcePath));
+      loadAsync(File(p.sourcePath), [this, f, p](jtfcl::AudioData d) {
       project = p;
       projectFile = f;
       registry.reserve(p.watermarkId);
       registry.linkProject(p.watermarkId, f);
       show(std::move(d));
-    }); };
+    }); }); };
     save.onClick = [this] { choose("*.jtfcl", true, [this](File f) { saveProject(f.withFileExtension("jtfcl")); }); };
     render.onClick = [this] { choose("*.wav", true, [this](File f) {
       jtfcl::exportWav(audio, f.withFileExtension("wav"), File(project.sourcePath), 24, project.watermarkId);
@@ -44,13 +44,41 @@ public:
     g.fillAll(Colour(0xff15171c));
     auto area = getLocalBounds().reduced(16).withTrimmedTop(48);
     g.setColour(Colours::white);
-    g.drawText(project.watermarkId.isEmpty() ? "No audio loaded" : File(project.sourcePath).getFileName() + "   " + project.watermarkId,
+    g.drawText(loading ? "Loading..." : project.watermarkId.isEmpty() ? "No audio loaded" : File(project.sourcePath).getFileName() + "   " + project.watermarkId,
                area.removeFromBottom(24), Justification::centredLeft);
     g.setColour(Colour(0xff4fc3f7));
     if (thumb.getTotalLength() > 0) thumb.drawChannels(g, area, 0.0, thumb.getTotalLength(), 1.0f);
   }
 private:
   void changeListenerCallback(ChangeBroadcaster*) override { repaint(); }
+  void setLoading(bool busy) {
+    loading = busy;
+    import.setEnabled(!busy); open.setEnabled(!busy);
+    save.setEnabled(!busy && project.watermarkId.isNotEmpty());
+    render.setEnabled(save.isEnabled());
+    repaint();
+  }
+  // Decodes on a worker thread; done() runs on the message thread.
+  void loadAsync(File file, std::function<void(jtfcl::AudioData)> done) {
+    setLoading(true);
+    pool.addJob([safe = Component::SafePointer<Home>(this), file, done] {
+      auto data = std::make_shared<jtfcl::AudioData>();
+      String error;
+      try { *data = jtfcl::loadAudio(file); }
+      catch (const std::exception& e) { error = e.what(); }
+      MessageManager::callAsync([safe, data, error, done] {
+        if (safe == nullptr) return;
+        if (error.isEmpty()) {
+          try { done(std::move(*data)); }
+          catch (const std::exception& e) { showError(e.what()); }
+        } else showError(error);
+        safe->setLoading(false);
+      });
+    });
+  }
+  static void showError(const String& message) {
+    AlertWindow::showAsync(MessageBoxOptions().withTitle("Error").withMessage(message).withButton("OK"), nullptr);
+  }
   void saveProject(const File& f) {
     project.save(f);
     registry.linkProject(project.watermarkId, f);
@@ -68,7 +96,7 @@ private:
     chooser->launchAsync(flags | FileBrowserComponent::canSelectFiles, [action](const FileChooser& c) {
       if (c.getResult() == File()) return;
       try { action(c.getResult()); }
-      catch (const std::exception& e) { AlertWindow::showAsync(MessageBoxOptions().withTitle("Error").withMessage(e.what()).withButton("OK"), nullptr); }
+      catch (const std::exception& e) { showError(e.what()); }
     });
   }
   jtfcl::IdRegistry registry { File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("JTFCL/ids.db") };
@@ -80,6 +108,8 @@ private:
   jtfcl::AudioData audio;
   jtfcl::Project project;
   File projectFile;
+  bool loading = false;
+  ThreadPool pool { 1 }; // declared last: stops before other members are destroyed
 };
 class Window : public DocumentWindow {
 public:
