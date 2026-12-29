@@ -23,30 +23,36 @@ inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, doub
   return out;
 }
 
-// EQ, stereo width, compressor and limiter controls with a before/after switch.
+// Sound controls as knobs, grouped into equalizer, dynamics and stereo.
 class MasterPanel : public juce::Component {
 public:
   std::function<void()> onApply, onSwitch;
   MasterPanel() {
-    const char* en[] { "Bass dB", "Mids dB", "Highs dB", "Comp. from dB", "Comp. ratio", "Limit dBTP", "Stereo width" };
-    const char* de[] { "Bass dB", "Mitten dB", "H\xc3\xb6hen dB", "Kompr. ab dB", "Kompr. Ratio", "Limit dBTP", "Stereobreite" };
+    const char* en[] { "Bass", "Mids", "Highs", "From dB", "Ratio", "Limit", "Width" };
+    const char* de[] { "Bass", "Mitten", "H\xc3\xb6hen", "Ab dB", "Ratio", "Limit", "Breite" };
     const double range[count][4] { { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 },
                                    { -30, 0, 0.5, 0 }, { 1, 8, 0.1, 2 }, { -6, 0, 0.1, -1 }, { 0, 2, 0.05, 1 } };
+    // The creation order is also the order in saved projects.
     for (int i = 0; i < count; ++i) {
       auto& s = sliders[i];
-      s.setSliderStyle(juce::Slider::LinearHorizontal);
-      s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 40, 20);
+      s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+      s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 52, 14);
+      s.setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(0xff4fc3f7));
+      s.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
       s.setRange(range[i][0], range[i][1], range[i][2]);
       s.setValue(range[i][3]);
       s.setDoubleClickReturnValue(true, range[i][3]);
       labels[i].setText(tr2(en[i], de[i]), juce::dontSendNotification);
+      labels[i].setJustificationType(juce::Justification::centred);
+      labels[i].setFont(juce::Font(12.0f));
       addAndMakeVisible(s);
       addAndMakeVisible(labels[i]);
     }
     limiter.setButtonText(tr2("Limiter on", "Limiter an"));
     limiter.setToggleState(true, juce::dontSendNotification);
-    after.setButtonText(tr2("Processed (off = original)", "Bearbeitet (aus = Original)"));
+    after.setButtonText(tr2("Play processed", "Bearbeitet h\xc3\xb6ren"));
     apply.setButtonText(tr2("Apply", "Anwenden"));
+    apply.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2b6c8f));
     apply.onClick = [this] { if (onApply) onApply(); };
     after.onClick = [this] { if (onSwitch) onSwitch(); };
     for (auto* c : std::initializer_list<juce::Component*> { &limiter, &after, &apply }) addAndMakeVisible(c);
@@ -58,18 +64,36 @@ public:
   bool processed() const { return after.getToggleState(); }
   void setProcessed(bool on) { after.setToggleState(on, juce::dontSendNotification); }
   void setReady(bool audio, bool result) { apply.setEnabled(audio); after.setEnabled(result); }
+  void paint(juce::Graphics& g) override {
+    const char* en[] { "Equalizer", "Dynamics", "Stereo" };
+    const char* de[] { "Equalizer", "Dynamik", "Stereo" };
+    g.setFont(12.0f);
+    for (int i = 0; i < 3; ++i) {
+      g.setColour(juce::Colour(0xff1f232b));
+      g.fillRoundedRectangle(groups[i].toFloat(), 8.0f);
+      g.setColour(juce::Colours::grey);
+      g.drawText(tr2(en[i], de[i]), groups[i].reduced(8, 1).removeFromTop(14), juce::Justification::centredLeft);
+    }
+  }
   void resized() override {
     auto area = getLocalBounds();
-    auto top = area.removeFromTop(area.getHeight() / 2);
-    const int width = top.getWidth() / count;
-    for (int i = 0; i < count; ++i) {
-      auto cell = top.removeFromLeft(width).reduced(2, 0);
-      labels[i].setBounds(cell.removeFromTop(18));
-      sliders[i].setBounds(cell);
+    auto side = area.removeFromRight(juce::jmax(170, area.getWidth() / 5)).reduced(8, 0);
+    apply.setBounds(side.removeFromTop(34));
+    limiter.setBounds(side.removeFromTop(28));
+    after.setBounds(side.removeFromTop(28));
+    const int unit = area.getWidth() / count;
+    const int sizes[] { 3, 3, 1 };
+    int index = 0;
+    for (int g = 0; g < 3; ++g) {
+      groups[g] = area.removeFromLeft(unit * sizes[g]).reduced(3, 0);
+      auto inner = groups[g].withTrimmedTop(14);
+      const int width = inner.getWidth() / sizes[g];
+      for (int k = 0; k < sizes[g]; ++k, ++index) {
+        auto cell = inner.removeFromLeft(width);
+        labels[index].setBounds(cell.removeFromTop(14));
+        sliders[index].setBounds(cell);
+      }
     }
-    limiter.setBounds(area.removeFromLeft(160));
-    apply.setBounds(area.removeFromLeft(160).reduced(4));
-    after.setBounds(area.reduced(8, 0));
   }
 private:
   static constexpr int count = 7;
@@ -77,5 +101,6 @@ private:
   juce::Label labels[count];
   juce::ToggleButton limiter, after;
   juce::TextButton apply;
+  juce::Rectangle<int> groups[3];
 };
 }
