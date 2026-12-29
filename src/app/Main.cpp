@@ -1,17 +1,13 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Player.h"
 #include "Project.h"
-#include "jtfcl/Analysis.h"
+#include "Report.h"
+#include <optional>
 #if JTFCL_HAS_LOGO
  #include <BinaryData.h>
 #endif
 using namespace juce;
-
-// English is the primary language, German the second; follows the system setting.
-static String tr2(const char* en, const char* de) {
-  static const bool german = SystemStats::getUserLanguage().startsWithIgnoreCase("de");
-  return String::fromUTF8(german ? de : en);
-}
+using jtfcl::tr2;
 
 class Home : public Component, private ChangeListener {
 public:
@@ -23,8 +19,9 @@ public:
     import.setButtonText(tr2("Import audio", "Audio importieren"));
     open.setButtonText(tr2("Open project", "Projekt \xc3\xb6" "ffnen"));
     save.setButtonText(tr2("Save project", "Projekt speichern"));
-    render.setButtonText(tr2("Export WAV 24-bit", "WAV exportieren"));
+    render.setButtonText(tr2("Export WAV", "WAV exportieren"));
     play.setButtonText(tr2("Play", "Abspielen"));
+    details.setButtonText(tr2("Report", "Bericht"));
     for (auto* b : buttons()) addAndMakeVisible(b);
     import.onClick = [this] { choose("*.wav;*.aif;*.aiff;*.flac;*.mp3", false, [this](File f) { askSeparation(f); }); };
     open.onClick = [this] { choose("*.jtfcl", false, [this](File f) {
@@ -54,6 +51,7 @@ public:
       const auto error = playback.toggle();
       if (error.isNotEmpty()) showError(error);
     };
+    details.onClick = [this] { showReport(); };
     enableFileButtons(false);
     setSize(900, 700);
   }
@@ -63,8 +61,8 @@ public:
   }
   void resized() override {
     auto row = getLocalBounds().reduced(12).withTrimmedTop(100).removeFromTop(32);
-    const int width = row.getWidth() / 5;
-    for (auto* b : buttons()) b->setBounds(row.removeFromLeft(width).reduced(4, 0));
+    const int width = row.getWidth() / 6;
+    for (auto* b : buttons()) b->setBounds(row.removeFromLeft(width).reduced(3, 0));
   }
   void paint(Graphics& g) override {
     g.fillAll(Colour(0xff15171c));
@@ -79,23 +77,36 @@ public:
     g.drawText("Copyright 2026 by JTFCreaLab Studio", area.removeFromBottom(20), Justification::centred);
     g.setColour(Colours::white);
     area.removeFromTop(44);
-    g.drawFittedText(report, area.removeFromBottom(60), Justification::centredLeft, 3);
     auto status = loading ? tr2("Loading and analysing...", "Laden und analysieren...")
                 : project.watermarkId.isEmpty() ? tr2("No audio loaded", "Keine Audiodatei geladen")
                 : File(project.sourcePath).getFileName() + "   " + project.watermarkId;
     if (separationWanted && !loading)
       status << "   " << tr2("[Separation noted, not yet available]", "[Trennung vorgemerkt, noch nicht verf\xc3\xbc" "gbar]");
-    g.drawText(status, area.removeFromBottom(24), Justification::centredLeft);
+    g.drawText(status, area.removeFromBottom(32), Justification::centredLeft);
     auto lower = area.removeFromBottom(area.getHeight() / 2);
     g.setColour(Colour(0xff4fc3f7));
     if (thumb.getTotalLength() > 0) thumb.drawChannels(g, area, 0.0, thumb.getTotalLength(), 1.0f);
     jtfcl::drawSpectrum(g, lower.withTrimmedTop(8), spectrum, audio.sampleRate);
   }
 private:
-  std::array<TextButton*, 5> buttons() { return { &import, &open, &play, &save, &render }; }
+  std::array<TextButton*, 6> buttons() { return { &import, &open, &play, &details, &save, &render }; }
   void changeListenerCallback(ChangeBroadcaster*) override {
     play.setButtonText(playback.playing() ? tr2("Stop", "Stopp") : tr2("Play", "Abspielen"));
     repaint();
+  }
+  void showReport() {
+    if (!analysis) return;
+    const auto text = jtfcl::makeReport(File(project.sourcePath).getFileName(), *analysis, spectrum, audio.sampleRate);
+    const auto options = MessageBoxOptions().withTitle(tr2("Analysis report", "Analysebericht")).withMessage(text)
+      .withButton(tr2("Save as text", "Als Text speichern"))
+      .withButton(tr2("Close", "Schlie\xc3\x9f" "en"));
+    AlertWindow::showAsync(options, [safe = Component::SafePointer<Home>(this), text](int result) {
+      if (safe == nullptr || result != 1) return;
+      safe->choose("*.txt", true, [text](File f) {
+        if (!f.withFileExtension("txt").replaceWithText(text))
+          showError(tr2("Could not save the report.", "Bericht konnte nicht gespeichert werden."));
+      });
+    });
   }
   // Asked before every import. The separation itself is not implemented yet.
   void askSeparation(File file) {
@@ -108,10 +119,10 @@ private:
       .withButton(tr2("Cancel", "Abbrechen"));
     AlertWindow::showAsync(options, [safe = Component::SafePointer<Home>(this), file](int result) {
       if (safe == nullptr || result == 0) return;
-      safe->import1(file, result == 1);
+      safe->importFile(file, result == 1);
     });
   }
-  void import1(File f, bool separate) {
+  void importFile(File f, bool separate) {
     loadAsync(f, [this, f, separate](jtfcl::AudioData d) {
       auto id = d.watermarkId;
       if (id.isEmpty()) id = registry.create(); else registry.reserve(id);
@@ -136,20 +147,8 @@ private:
     logo = logo.rescaled(360, 360 * src.getHeight() / src.getWidth(), Graphics::highResamplingQuality);
 #endif
   }
-  static String describe(const jtfcl::AnalysisReport& a) {
-    auto n = [](double v) { return String(v, 1); };
-    String s = "LUFS " + (a.integratedLufs ? n(*a.integratedLufs) : String("-"))
-      + "   True Peak " + n(a.truePeakDb) + " dBTP   Sample Peak " + n(a.samplePeakDb) + " dBFS"
-      + "\nRMS " + n(a.rmsDb) + " dBFS   Crest " + n(a.crestDb) + " dB   "
-      + tr2("Correlation ", "Korrelation ") + (a.correlation ? String(*a.correlation, 2) : String("-"));
-    String warn;
-    if (a.clippedSamples > 0) warn << tr2("Clipped samples: ", "\xc3\x9c" "bersteuerte Samples: ") << String((int64) a.clippedSamples) << "   ";
-    if (a.truePeakDb > -1.0) warn << tr2("True peak above -1 dBTP   ", "True Peak \xc3\xbc" "ber -1 dBTP   ");
-    if (a.correlation && *a.correlation < 0) warn << tr2("Possible phase problem", "M\xc3\xb6gliches Phasenproblem");
-    return warn.isEmpty() ? s : s + "\n" + warn;
-  }
   void enableFileButtons(bool on) {
-    for (auto* b : { &play, &save, &render }) b->setEnabled(on);
+    for (auto* b : { &play, &details, &save, &render }) b->setEnabled(on);
   }
   void setLoading(bool busy) {
     loading = busy;
@@ -164,18 +163,19 @@ private:
     pool.addJob([safe = Component::SafePointer<Home>(this), file, done] {
       auto data = std::make_shared<jtfcl::AudioData>();
       auto bins = std::make_shared<std::vector<float>>();
-      String error, text;
+      jtfcl::AnalysisReport result {};
+      String error;
       try {
         *data = jtfcl::loadAudio(file);
         const auto& b = data->buffer;
-        text = describe(jtfcl::analyseAudio({ b.getArrayOfReadPointers(), (size_t) b.getNumChannels() },
-                                            (size_t) b.getNumSamples(), data->sampleRate));
+        result = jtfcl::analyseAudio({ b.getArrayOfReadPointers(), (size_t) b.getNumChannels() },
+                                     (size_t) b.getNumSamples(), data->sampleRate);
         *bins = jtfcl::averageSpectrum(b);
       } catch (const std::exception& e) { error = e.what(); }
-      MessageManager::callAsync([safe, data, bins, error, text, done] {
+      MessageManager::callAsync([safe, data, bins, result, error, done] {
         if (safe == nullptr) return;
         if (error.isEmpty()) {
-          try { done(std::move(*data)); safe->report = text; safe->spectrum = std::move(*bins); }
+          try { done(std::move(*data)); safe->analysis = result; safe->spectrum = std::move(*bins); }
           catch (const std::exception& e) { showError(e.what()); }
         } else showError(error);
         safe->setLoading(false);
@@ -209,15 +209,15 @@ private:
   AudioFormatManager formats;
   AudioThumbnailCache cache { 2 };
   AudioThumbnail thumb { 512, formats, cache };
-  TextButton import, open, play, save, render;
+  TextButton import, open, play, details, save, render;
   std::unique_ptr<FileChooser> chooser;
   jtfcl::AudioData audio;
   jtfcl::Project project;
   jtfcl::Playback playback;
   std::vector<float> spectrum;
+  std::optional<jtfcl::AnalysisReport> analysis;
   File projectFile;
   Image logo;
-  String report;
   bool loading = false, separationWanted = false;
   ThreadPool pool { 1 }; // declared last: stops before other members are destroyed
 };
