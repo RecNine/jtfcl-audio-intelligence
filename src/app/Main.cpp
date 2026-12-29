@@ -3,6 +3,7 @@
 #include "Processing.h"
 #include "Project.h"
 #include "Report.h"
+#include "SettingsStore.h"
 #include <optional>
 #if JTFCL_HAS_LOGO
  #include <BinaryData.h>
@@ -41,6 +42,7 @@ public:
         separationWanted = false;
         registry.reserve(p.watermarkId);
         registry.linkProject(p.watermarkId, f);
+        jtfcl::restoreSettings(panel, f);
         show(std::move(d));
       });
     }); };
@@ -233,6 +235,7 @@ private:
   }
   void saveProject(const File& f) {
     project.save(f);
+    jtfcl::storeSettings(panel, f);
     registry.linkProject(project.watermarkId, f);
     projectFile = f;
   }
