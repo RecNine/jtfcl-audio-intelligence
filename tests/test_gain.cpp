@@ -1,3 +1,4 @@
+#include "jtfcl/Compressor.h"
 #include "jtfcl/Gain.h"
 #include "jtfcl/Mastering.h"
 #include <array>
@@ -35,5 +36,14 @@ int main() {
     const auto r = jtfcl::analyseAudio(view, loud.size(), 48000);
     CHECK(r.truePeakDb <= -0.999 && r.truePeakDb > -3.0);
   }
+  // 0 dBFS square wave, threshold -12 dB, ratio 4: 9 dB gain reduction.
+  std::vector<float> square(48000, 1.0f);
+  float* sq[] { square.data() };
+  jtfcl::compress(sq, square.size(), 48000, -12, 4);
+  CHECK(std::abs(square.back() - jtfcl::dbToLinear(-9)) < 0.001f);
+  std::vector<float> off(100, 0.8f);
+  float* o[] { off.data() };
+  jtfcl::compress(o, off.size(), 48000, 0, 4);
+  CHECK(off.back() == 0.8f);
   std::puts("OK");
 }
