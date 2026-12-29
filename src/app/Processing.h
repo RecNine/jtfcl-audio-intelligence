@@ -1,9 +1,10 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Report.h"
+#include "jtfcl/Compressor.h"
 #include "jtfcl/Mastering.h"
 namespace jtfcl {
-struct Settings { double low = 0, mid = 0, high = 0, ceiling = -1; bool limit = true; };
+struct Settings { double low = 0, mid = 0, high = 0, threshold = 0, ratio = 2, ceiling = -1; bool limit = true; };
 inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, double rate, Settings s) {
   juce::AudioBuffer<float> out;
   out.makeCopyOf(in);
@@ -14,24 +15,28 @@ inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, doub
     applyEqBand(x, BandType::peak, rate, 1000, s.mid, 0.8);
     applyEqBand(x, BandType::highShelf, rate, 8000, s.high);
   }
-  if (s.limit) limitTruePeak({ out.getArrayOfWritePointers(), (size_t) out.getNumChannels() }, frames, rate, s.ceiling);
+  std::span<float* const> channels(out.getArrayOfWritePointers(), (size_t) out.getNumChannels());
+  compress(channels, frames, rate, s.threshold, s.ratio);
+  if (s.limit) limitTruePeak(channels, frames, rate, s.ceiling);
   return out;
 }
 
-// EQ and limiter controls with a before/after switch.
+// EQ, compressor and limiter controls with a before/after switch.
 class MasterPanel : public juce::Component {
 public:
   std::function<void()> onApply, onSwitch;
   MasterPanel() {
-    const char* en[] { "Bass dB", "Mids dB", "Highs dB", "Ceiling dBTP" };
-    const char* de[] { "Bass dB", "Mitten dB", "H\xc3\xb6hen dB", "Limit dBTP" };
-    for (int i = 0; i < 4; ++i) {
+    const char* en[] { "Bass dB", "Mids dB", "Highs dB", "Comp. thresh. dB", "Comp. ratio", "Ceiling dBTP" };
+    const char* de[] { "Bass dB", "Mitten dB", "H\xc3\xb6hen dB", "Kompr. ab dB", "Kompr. Ratio", "Limit dBTP" };
+    const double range[6][4] { { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 },
+                               { -30, 0, 0.5, 0 }, { 1, 8, 0.1, 2 }, { -6, 0, 0.1, -1 } };
+    for (int i = 0; i < count; ++i) {
       auto& s = sliders[i];
       s.setSliderStyle(juce::Slider::LinearHorizontal);
-      s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
-      if (i < 3) s.setRange(-12, 12, 0.5); else s.setRange(-6, 0, 0.1);
-      s.setValue(i < 3 ? 0.0 : -1.0);
-      s.setDoubleClickReturnValue(true, i < 3 ? 0.0 : -1.0);
+      s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 42, 20);
+      s.setRange(range[i][0], range[i][1], range[i][2]);
+      s.setValue(range[i][3]);
+      s.setDoubleClickReturnValue(true, range[i][3]);
       labels[i].setText(tr2(en[i], de[i]), juce::dontSendNotification);
       addAndMakeVisible(s);
       addAndMakeVisible(labels[i]);
@@ -44,16 +49,19 @@ public:
     after.onClick = [this] { if (onSwitch) onSwitch(); };
     for (auto* c : std::initializer_list<juce::Component*> { &limiter, &after, &apply }) addAndMakeVisible(c);
   }
-  Settings settings() const { return { sliders[0].getValue(), sliders[1].getValue(), sliders[2].getValue(), sliders[3].getValue(), limiter.getToggleState() }; }
+  Settings settings() const {
+    return { sliders[0].getValue(), sliders[1].getValue(), sliders[2].getValue(), sliders[3].getValue(),
+             sliders[4].getValue(), sliders[5].getValue(), limiter.getToggleState() };
+  }
   bool processed() const { return after.getToggleState(); }
   void setProcessed(bool on) { after.setToggleState(on, juce::dontSendNotification); }
   void setReady(bool audio, bool result) { apply.setEnabled(audio); after.setEnabled(result); }
   void resized() override {
     auto area = getLocalBounds();
     auto top = area.removeFromTop(area.getHeight() / 2);
-    const int width = top.getWidth() / 4;
-    for (int i = 0; i < 4; ++i) {
-      auto cell = top.removeFromLeft(width).reduced(4, 0);
+    const int width = top.getWidth() / count;
+    for (int i = 0; i < count; ++i) {
+      auto cell = top.removeFromLeft(width).reduced(2, 0);
       labels[i].setBounds(cell.removeFromTop(18));
       sliders[i].setBounds(cell);
     }
@@ -62,8 +70,9 @@ public:
     after.setBounds(area.reduced(8, 0));
   }
 private:
-  juce::Slider sliders[4];
-  juce::Label labels[4];
+  static constexpr int count = 6;
+  juce::Slider sliders[count];
+  juce::Label labels[count];
   juce::ToggleButton limiter, after;
   juce::TextButton apply;
 };

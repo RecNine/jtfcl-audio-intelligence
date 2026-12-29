@@ -19,17 +19,26 @@ public:
     player.setSource(nullptr);
     transport.setSource(nullptr);
   }
+  // A buffer of the same length and rate (before/after) keeps the position.
   void load(juce::AudioBuffer<float>& buffer, double rate) {
+    const bool same = buffer.getNumSamples() == frames && rate == sampleRate;
+    const double position = same ? transport.getCurrentPosition() : 0.0;
     transport.stop();
     transport.setSource(nullptr);
     source = std::make_unique<juce::MemoryAudioSource>(buffer, true, false);
     transport.setSource(source.get(), 0, nullptr, rate);
+    transport.setPosition(position);
+    frames = buffer.getNumSamples();
+    sampleRate = rate;
   }
   bool playing() const { return transport.isPlaying(); }
   // Returns an error text if there is no usable output device.
   juce::String toggle() {
     if (playing()) transport.stop();
-    else { transport.setPosition(0); transport.start(); }
+    else {
+      if (transport.getCurrentPosition() >= transport.getLengthInSeconds() - 0.05) transport.setPosition(0);
+      transport.start();
+    }
     return error;
   }
 private:
@@ -39,6 +48,8 @@ private:
   std::unique_ptr<juce::MemoryAudioSource> source;
   juce::AudioTransportSource transport;
   juce::String error;
+  int frames = 0;
+  double sampleRate = 0;
 };
 
 // Average power spectrum of the mono sum in dB (Hann window, radix-2 FFT).
