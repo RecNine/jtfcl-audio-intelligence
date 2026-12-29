@@ -1,8 +1,5 @@
 # Projektstatus (29.12.2026)
-**Phase:** 3 Basic DSP.
-**Fertig:** EQ, Stereobreite, Kompressor, True-Peak-Limiter, pegelangepasster Vergleich; Reglerwerte werden im Projekt gespeichert.
-**Tests:** Linux x86_64: 3/3 Tests, App startet. Speichern der Reglerwerte hat keinen automatischen Test und wartet auf den Test unter macOS Intel.
-**Offen Phase 3:** dynamischer EQ, Oversampling, Processing-Graph, Echtzeit-Vorschau.
-**Offen Phase 2:** Short-Term/Momentary LUFS, Transienten, Peak-Hold, FFT-Größe, Analyse im Projekt.
-**Zum Schluss:** klangliche Feineinstellung, GUI, Grafik und Layout.
-**Später:** Phase 5a Vocal-/Instrumental-Trennung.
+**Ziel (Stand 29.12.2026):** Prototyp zur eigenen Nutzung, nicht zum Verkauf oder kostenpflichtigen Angebot. Er soll KI-generierte Musik verbessern und an Studioproduktionen angleichen.
+**Fertig:** Analyse, Bericht, Wiedergabe, EQ, Stereobreite, Kompressor, Limiter, Speichern der Reglerwerte, Layout Schritt 1 (Drehknöpfe in Gruppen).
+**Tests:** Linux x86_64: 3/3 Tests, Bildschirmfoto. macOS Intel: Layout und Speichern der Reglerwerte noch zu testen.
+**Als Nächstes:** Layout Schritt 2 (Arbeitsschritte links, Karten, größere Knöpfe), dann Versuch zur Vocal-Trennung (Spleeter, ONNX Runtime 1.23 für macOS Intel).
