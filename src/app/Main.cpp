@@ -18,12 +18,12 @@ public:
     thumb.addChangeListener(this);
     playback.addChangeListener(this);
     loadLogo();
-    import.setButtonText(tr2("Import audio", "Audio importieren"));
+    import.setButtonText(tr2("1  Import audio", "1  Audio importieren"));
+    details.setButtonText(tr2("2  Analysis report", "2  Analysebericht"));
+    render.setButtonText(tr2("3  Export WAV", "3  WAV exportieren"));
     open.setButtonText(tr2("Open project", "Projekt \xc3\xb6" "ffnen"));
     save.setButtonText(tr2("Save project", "Projekt speichern"));
-    render.setButtonText(tr2("Export WAV", "WAV exportieren"));
     play.setButtonText(tr2("Play", "Abspielen"));
-    details.setButtonText(tr2("Report", "Bericht"));
     for (auto* b : buttons()) addAndMakeVisible(b);
     addAndMakeVisible(panel);
     panel.onApply = [this] { applyProcessing(); };
@@ -62,46 +62,75 @@ public:
     };
     details.onClick = [this] { showReport(); };
     enableFileButtons(false);
-    setSize(900, 760);
+    setSize(1100, 760);
   }
   ~Home() override {
     thumb.removeChangeListener(this);
     playback.removeChangeListener(this);
   }
   void resized() override {
-    auto row = getLocalBounds().reduced(12).withTrimmedTop(100).removeFromTop(32);
-    const int width = row.getWidth() / 6;
-    for (auto* b : buttons()) b->setBounds(row.removeFromLeft(width).reduced(3, 0));
-    panel.setBounds(getLocalBounds().reduced(16).withTrimmedBottom(24).removeFromBottom(90));
+    auto a = areas();
+    auto top = a.header.reduced(12, 20);
+    save.setBounds(top.removeFromRight(160));
+    top.removeFromRight(8);
+    open.setBounds(top.removeFromRight(160));
+    for (auto* b : { &import, &details, &render }) {
+      b->setBounds(a.side.removeFromTop(48));
+      a.side.removeFromTop(8);
+    }
+    panel.setBounds(a.knobs);
+    play.setBounds(a.bar.reduced(8).removeFromLeft(130));
   }
   void paint(Graphics& g) override {
-    g.fillAll(Colour(0xff15171c));
-    auto area = getLocalBounds().reduced(16);
-    auto header = area.removeFromTop(90);
-    if (logo.isValid()) g.drawImage(logo, header.removeFromLeft(180).toFloat(), RectanglePlacement::xLeft | RectanglePlacement::yMid);
+    auto a = areas();
+    g.fillAll(Colour(0xff121418));
+    g.setColour(Colour(0xff1a1d23));
+    g.fillRect(a.header);
+    auto header = a.header.reduced(12, 4);
+    if (logo.isValid()) g.drawImage(logo, header.removeFromLeft(140).toFloat(), RectanglePlacement::xLeft | RectanglePlacement::yMid);
     g.setColour(Colours::white);
-    g.setFont(22.0f);
-    g.drawText("JTFCL Audio Intelligence", header, Justification::centredRight);
-    g.setFont(14.0f);
+    g.setFont(21.0f);
+    g.drawText("JTFCL Audio Intelligence", header.withTrimmedLeft(12), Justification::centredLeft);
+    g.setColour(Colour(0xff1d2027));
+    for (auto card : { a.wave, a.spec, a.bar }) g.fillRoundedRectangle(card.toFloat(), 10.0f);
+    g.setFont(12.0f);
     g.setColour(Colours::grey);
-    g.drawText("Copyright 2026 by JTFCreaLab Studio", area.removeFromBottom(20), Justification::centred);
-    g.setColour(Colours::white);
-    area.removeFromBottom(98);
-    area.removeFromTop(44);
+    g.drawText("Copyright 2026 by JTFCreaLab Studio", a.footer, Justification::centred);
+    g.drawText(tr2("Waveform", "Wellenform"), a.wave.reduced(12, 6).removeFromTop(16), Justification::centredLeft);
+    g.drawText(tr2("Spectrum (original)", "Spektrum (Original)"), a.spec.reduced(12, 6).removeFromTop(16), Justification::centredLeft);
+    g.setColour(Colour(0xff4fc3f7));
+    if (thumb.getTotalLength() > 0) thumb.drawChannels(g, a.wave.reduced(12).withTrimmedTop(16), 0.0, thumb.getTotalLength(), 1.0f);
+    jtfcl::drawSpectrum(g, a.spec.reduced(12).withTrimmedTop(16), spectrum, audio.sampleRate);
     auto status = loading ? tr2("Working...", "Bitte warten...")
                 : project.watermarkId.isEmpty() ? tr2("No audio loaded", "Keine Audiodatei geladen")
                 : File(project.sourcePath).getFileName() + "   " + project.watermarkId;
     if (separationWanted && !loading)
       status << "   " << tr2("[Separation noted, not yet available]", "[Trennung vorgemerkt, noch nicht verf\xc3\xbc" "gbar]");
-    g.drawText(status, area.removeFromBottom(24), Justification::centredLeft);
-    if (result && !loading) g.drawText(resultText, area.removeFromBottom(20), Justification::centredLeft);
-    auto lower = area.removeFromBottom(area.getHeight() / 2);
-    g.setColour(Colour(0xff4fc3f7));
-    if (thumb.getTotalLength() > 0) thumb.drawChannels(g, area, 0.0, thumb.getTotalLength(), 1.0f);
-    jtfcl::drawSpectrum(g, lower.withTrimmedTop(8), spectrum, audio.sampleRate);
+    auto text = a.bar.reduced(8, 4).withTrimmedLeft(146);
+    g.setFont(13.0f);
+    g.setColour(Colours::white);
+    g.drawFittedText(result && !loading ? status + "\n" + resultText : status, text, Justification::centredLeft, 2);
   }
 private:
-  std::array<TextButton*, 6> buttons() { return { &import, &open, &play, &details, &save, &render }; }
+  struct Areas { Rectangle<int> header, footer, side, wave, spec, knobs, bar; };
+  Areas areas() const {
+    Areas a;
+    auto r = getLocalBounds();
+    a.header = r.removeFromTop(76);
+    a.footer = r.removeFromBottom(26);
+    r = r.reduced(12, 8);
+    a.side = r.removeFromLeft(180);
+    r.removeFromLeft(12);
+    a.bar = r.removeFromBottom(52);
+    r.removeFromBottom(8);
+    a.knobs = r.removeFromBottom(132);
+    r.removeFromBottom(8);
+    a.wave = r.removeFromTop((r.getHeight() - 8) / 2);
+    r.removeFromTop(8);
+    a.spec = r;
+    return a;
+  }
+  std::array<TextButton*, 6> buttons() { return { &import, &details, &render, &open, &save, &play }; }
   void changeListenerCallback(ChangeBroadcaster*) override {
     play.setButtonText(playback.playing() ? tr2("Stop", "Stopp") : tr2("Play", "Abspielen"));
     repaint();
