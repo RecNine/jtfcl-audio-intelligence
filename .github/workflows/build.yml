@@ -1,14 +1,19 @@
 name: build
-on: [push, pull_request]
+on:
+  push:
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, windows-2022, ubuntu-24.04]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15","macos-15-intel","windows-2022","ubuntu-24.04"]' || '["macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libsqlite3-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype-dev libfontconfig1-dev
       - if: runner.os == 'Windows'
