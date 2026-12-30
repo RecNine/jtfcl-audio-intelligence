@@ -47,8 +47,8 @@ public:
   }
   void threadComplete(bool cancelled) override {
     if (!cancelled) {
-      if (error.isNotEmpty()) message(tr2("Error", "Fehler"), error);
-      else message(tr2("Saved to ", "Gespeichert in ") + folder.getFullPathName(), result);
+      if (error.isNotEmpty()) detail::message(tr2("Error", "Fehler"), error);
+      else detail::message(tr2("Saved to ", "Gespeichert in ") + folder.getFullPathName(), result);
     }
     delete this;
   }
@@ -80,7 +80,7 @@ inline void startSeparation() {
     });
     return;
   }
-  detail::pick(tr2("Choose the song", "Song w\xc3\xa4hlen"), "*.wav;*.aif;*.aiff;*.flac;*.mp3", openFile, [model, openFile](juce::File song) {
+  detail::pick(tr2("Choose the song", "Song w\xc3\xa4hlen"), "*.wav;*.aif;*.aiff;*.flac;*.mp3", openFile, [model](juce::File song) {
     const auto options = juce::MessageBoxOptions()
       .withTitle(tr2("What should be exported?", "Was soll exportiert werden?"))
       .withMessage(tr2("This takes several minutes and needs about 3 GB of memory.",
