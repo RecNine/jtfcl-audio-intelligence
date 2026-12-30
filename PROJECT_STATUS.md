@@ -1,7 +1,6 @@
 # Projektstatus (29.12.2026)
-**Ziel:** Prototyp zur eigenen Nutzung (kein Verkauf). KI-generierte Musik verbessern und an Studioproduktionen angleichen.
-**Fertig:** Analyse, Bericht, Wiedergabe, EQ, Stereobreite, Kompressor, Limiter, Speichern der Reglerwerte, neues Layout.
-**Tests:** Linux x86_64: 3/3 Tests. macOS Intel: Layout und Speichern in Ordnung (laut Auftraggeber).
-**Vocal-Trennung, Rechenzeit je Audiominute, 1 CPU-Kern (Linux):** Spleeter (ONNX) ca. 2,4 s nur Modell; HT-Demucs v4 (PyTorch, Architektur mit Zufallsgewichten) ca. 36 s. Auf macOS Intel nicht gemessen.
-**Entscheidung:** HT-Demucs zuerst, Modell austauschbar halten. Kandidat: ONNX-Fassung (ca. 174 MB, Eingang [1, 2, 343980]) auf Hugging Face; Spleeter als Ausweichlösung. Stem Fission ist für diesen Rechner zu groß.
-**Als Nächstes:** ONNX Runtime 1.23 einbinden, Trennung und Export (Vocal, Instrumental, beides).
+**Vocal-Trennung:** Kern fertig (`src/separation`, ONNX Runtime 1.23.2), noch nicht in der App.
+**Modell:** Release `modell-v1`, `htdemucs-wet.onnx` (HT-Demucs v4, MIT), SHA-256 319e5c46b4959c91976b7e3eb18f99a38dffb73a8e6976aa35fc40552c24b085.
+**Tests:** Linux x86_64, 1 Kern: 3/3 Tests; 20 s synthetisches Signal mit echtem Modell getrennt, 27 s Rechenzeit, ca. 2,5 GB Arbeitsspeicher. Klangqualität und macOS noch nicht getestet.
+**Einschränkungen:** nur Stereo mit 44,1 kHz; für macOS ist ONNX Runtime 1.23 erst ab macOS 13.4 vorgesehen.
+**Als Nächstes:** Einbau in die App (Modelldatei wählen, Fortschritt, Abbrechen, Resampling, Export Vocal/Instrumental/beides), ONNX-Bibliothek in das App-Paket legen.

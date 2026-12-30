@@ -18,6 +18,8 @@ inline Stems separate(const juce::File& model, const juce::AudioBuffer<float>& m
   Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "jtfcl");
   Ort::SessionOptions options;
   options.SetIntraOpNumThreads((int) std::max(1u, std::thread::hardware_concurrency() / 2));
+  options.DisableCpuMemArena(); // otherwise memory use exceeds 4 GB
+  options.DisableMemPattern();
 #ifdef _WIN32
   Ort::Session session(env, model.getFullPathName().toWideCharPointer(), options);
 #else
