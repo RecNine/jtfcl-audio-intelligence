@@ -36,7 +36,7 @@ if(JTFCL_BUILD_APP)
     target_link_libraries(JTFCLApp PRIVATE jtfcl_assets)
     target_compile_definitions(JTFCLApp PRIVATE JTFCL_HAS_LOGO=1)
   endif()
-  # Vocal separation (command line for now): macOS Intel and Linux x86_64.
+  # Vocal separation: macOS Intel and Linux x86_64.
   # ONNX Runtime 1.23 is used because it still ships macOS Intel binaries.
   if(APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     set(ORT_PACKAGE onnxruntime-osx-x86_64-1.23.2)
@@ -51,5 +51,15 @@ if(JTFCL_BUILD_APP)
     target_sources(jtfcl_separate PRIVATE src/separation/main.cpp)
     target_include_directories(jtfcl_separate PRIVATE src/separation ${onnxruntime_SOURCE_DIR}/include)
     target_link_libraries(jtfcl_separate PRIVATE jtfcl_io ${ORT_LIBRARY})
+    target_include_directories(JTFCLApp PRIVATE src/separation ${onnxruntime_SOURCE_DIR}/include)
+    target_link_libraries(JTFCLApp PRIVATE ${ORT_LIBRARY})
+    target_compile_definitions(JTFCLApp PRIVATE JTFCL_HAS_SEPARATION=1)
+    if(APPLE)
+      # The library has to travel inside the app bundle.
+      set_target_properties(JTFCLApp PROPERTIES BUILD_RPATH "@executable_path/../Frameworks")
+      add_custom_command(TARGET JTFCLApp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_BUNDLE_CONTENT_DIR:JTFCLApp>/Frameworks
+        COMMAND ${CMAKE_COMMAND} -E copy ${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.1.23.2.dylib $<TARGET_BUNDLE_CONTENT_DIR:JTFCLApp>/Frameworks/)
+    endif()
   endif()
 endif()

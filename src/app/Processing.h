@@ -4,6 +4,9 @@
 #include "jtfcl/Compressor.h"
 #include "jtfcl/Mastering.h"
 #include "jtfcl/Stereo.h"
+#if JTFCL_HAS_SEPARATION
+ #include "SeparationTask.h"
+#endif
 namespace jtfcl {
 struct Settings { double low = 0, mid = 0, high = 0, threshold = 0, ratio = 2, ceiling = -1; bool limit = true; double width = 1; };
 inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, double rate, Settings s) {
@@ -56,6 +59,11 @@ public:
     apply.onClick = [this] { if (onApply) onApply(); };
     after.onClick = [this] { if (onSwitch) onSwitch(); };
     for (auto* c : std::initializer_list<juce::Component*> { &limiter, &after, &apply }) addAndMakeVisible(c);
+#if JTFCL_HAS_SEPARATION
+    split.setButtonText(tr2("Separate vocals...", "Vocal trennen..."));
+    split.onClick = [] { startSeparation(); };
+    addAndMakeVisible(split);
+#endif
   }
   Settings settings() const {
     return { sliders[0].getValue(), sliders[1].getValue(), sliders[2].getValue(), sliders[3].getValue(),
@@ -81,6 +89,7 @@ public:
     apply.setBounds(side.removeFromTop(34));
     limiter.setBounds(side.removeFromTop(28));
     after.setBounds(side.removeFromTop(28));
+    split.setBounds(side.removeFromBottom(34));
     const int unit = area.getWidth() / count;
     const int sizes[] { 3, 3, 1 };
     int index = 0;
@@ -100,7 +109,7 @@ private:
   juce::Slider sliders[count];
   juce::Label labels[count];
   juce::ToggleButton limiter, after;
-  juce::TextButton apply;
+  juce::TextButton apply, split;
   juce::Rectangle<int> groups[3];
 };
 }
