@@ -3,6 +3,7 @@
 #include "Project.h"
 #include "Report.h"
 #include "Separator.h"
+#include "StemPlayer.h"
 namespace jtfcl {
 namespace detail {
 inline void message(const juce::String& title, const juce::String& text) {
@@ -39,23 +40,23 @@ public:
         const auto target = folder.getChildFile(input.getFileNameWithoutExtension() + " - " + suffix + ".wav").getNonexistentSibling();
         audio.buffer.makeCopyOf(buffer);
         exportWav(audio, target, input, 24, audio.watermarkId);
-        result << "\n" << target.getFileName();
+        return target;
       };
-      if (choice != 2) write(stems.vocals, "Vocals");
-      if (choice != 1) write(stems.instrumental, "Instrumental");
+      if (choice != 2) vocals = write(stems.vocals, "Vocals");
+      if (choice != 1) instrumental = write(stems.instrumental, "Instrumental");
     } catch (const std::exception& e) { error = e.what(); }
   }
   void threadComplete(bool cancelled) override {
     if (!cancelled) {
       if (error.isNotEmpty()) detail::message(tr2("Error", "Fehler"), error);
-      else detail::message(tr2("Saved to ", "Gespeichert in ") + folder.getFullPathName(), result);
+      else StemPlayer::show(vocals, instrumental);
     }
     delete this;
   }
 private:
-  juce::File model, input, folder;
+  juce::File model, input, folder, vocals, instrumental;
   int choice; // 1 vocals, 2 instrumental, 3 both
-  juce::String result, error;
+  juce::String error;
 };
 inline void pick(const juce::String& title, const juce::String& pattern, int flags, std::function<void(juce::File)> then) {
   auto chooser = std::make_shared<juce::FileChooser>(title, juce::File(), pattern);
