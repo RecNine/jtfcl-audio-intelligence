@@ -81,20 +81,20 @@ inline void startSeparation() {
     return;
   }
   detail::pick(tr2("Choose the song", "Song w\xc3\xa4hlen"), "*.wav;*.aif;*.aiff;*.flac;*.mp3", openFile, [model](juce::File song) {
-    const auto options = juce::MessageBoxOptions()
-      .withTitle(tr2("What should be exported?", "Was soll exportiert werden?"))
-      .withMessage(tr2("This takes several minutes and needs about 3 GB of memory.",
-                       "Das dauert einige Minuten und braucht etwa 3 GB Arbeitsspeicher."))
-      .withButton(tr2("Vocals", "Nur Vocal"))
-      .withButton(tr2("Instrumental", "Nur Instrumental"))
-      .withButton(tr2("Both", "Beides"))
-      .withButton(tr2("Cancel", "Abbrechen"));
-    juce::AlertWindow::showAsync(options, [model, song](int choice) {
+    // MessageBoxOptions shows no buttons at all with four of them, so build the window directly.
+    auto* window = new juce::AlertWindow(tr2("What should be exported?", "Was soll exportiert werden?"),
+      tr2("This takes several minutes and needs about 3 GB of memory.",
+          "Das dauert einige Minuten und braucht etwa 3 GB Arbeitsspeicher."), juce::MessageBoxIconType::NoIcon);
+    window->addButton(tr2("Vocals", "Nur Vocal"), 1);
+    window->addButton(tr2("Instrumental", "Nur Instrumental"), 2);
+    window->addButton(tr2("Both", "Beides"), 3);
+    window->addButton(tr2("Cancel", "Abbrechen"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    window->enterModalState(true, juce::ModalCallbackFunction::create([model, song](int choice) {
       if (choice == 0) return;
       detail::pick(tr2("Choose the target folder", "Zielordner w\xc3\xa4hlen"), "*",
                    juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                    [model, song, choice](juce::File folder) { (new detail::SeparationTask(model, song, folder, choice))->launchThread(); });
-    });
+    }), true);
   });
 }
 }
