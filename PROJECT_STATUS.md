@@ -1,7 +1,6 @@
-# Projektstatus (31.12.2026)
-**Ziel:** Prototyp zur eigenen Nutzung. KI-generierte Musik verbessern und an Studioproduktionen angleichen.
-**Fertig:** Analyse und Bericht, Wiedergabe, EQ, Stereobreite, Kompressor, Limiter, Speichern der Reglerwerte, neues Layout, Vocal-/Instrumental-Trennung mit HT-Demucs (Export Vocal, Instrumental oder beides).
-**Tests:** Linux x86_64: 3/3 automatische Tests, Trennung in der App durchgeklickt. macOS Intel: Trennung funktioniert (laut Auftraggeber).
-**Modell:** Release `modell-v1`, `htdemucs-wet.onnx`.
-**Als Nächstes:** Abfrage beim Import mit der Trennung verbinden (sie meldet noch "nicht verfügbar"), Trennung als Schritt in die linke Leiste, getrennte Spuren in der App abhören und bearbeiten.
-**Offen später:** Restaurierung von KI-Artefakten (Phase 5), Mastering-Profile (Phase 6), Audio-Watermark, klangliche Feineinstellung. Lizenz- und Update-System sind für die private Nutzung zurückgestellt.
+# Projektstatus (01.01.2027)
+**Ziel:** Prototyp zur eigenen Nutzung. Klang- und Messfeinabstimmung erst, wenn alle Funktionen fertig sind.
+**Fertig:** Analyse und Bericht, Wiedergabe, EQ, Stereobreite, Kompressor, Limiter, Entschärfen der Höhen, Analog-Charakter (4 Typen, 8x Oversampling, DC-Filter), Vocal-Trennung mit Abhören, Projekte mit Reglerwerten.
+**Tests:** Linux x86_64: 3/3 automatische Tests. macOS Intel: Abhören, Entschärfen und Analog-Charakter noch nicht manuell getestet.
+**Offen Phase 4:** Bass Foundation, Midrange Character, High Frequency Refinement als eigene Module; Mix und A/B je Modul.
+**Danach:** Restaurierung (Phase 5), Mastering-Profile (6), Audio-Watermark (7), Presets und Stapelverarbeitung (8), Feinabstimmung und alle Plattform-Builds. Lizenz- und Update-System zurückgestellt (private Nutzung).
