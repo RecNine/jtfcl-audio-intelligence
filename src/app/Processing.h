@@ -2,17 +2,20 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Report.h"
 #include "jtfcl/Compressor.h"
+#include "jtfcl/Harshness.h"
 #include "jtfcl/Mastering.h"
 #include "jtfcl/Stereo.h"
 #if JTFCL_HAS_SEPARATION
  #include "SeparationTask.h"
 #endif
 namespace jtfcl {
-struct Settings { double low = 0, mid = 0, high = 0, threshold = 0, ratio = 2, ceiling = -1; bool limit = true; double width = 1; };
+struct Settings { double low = 0, mid = 0, high = 0, threshold = 0, ratio = 2, ceiling = -1; bool limit = true; double width = 1, deharsh = 0; };
 inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, double rate, Settings s) {
   juce::AudioBuffer<float> out;
   out.makeCopyOf(in);
   const auto frames = (size_t) out.getNumSamples();
+  std::span<float* const> channels(out.getArrayOfWritePointers(), (size_t) out.getNumChannels());
+  tameHarshness(channels, frames, rate, s.deharsh);
   for (int c = 0; c < out.getNumChannels(); ++c) {
     std::span<float> x(out.getWritePointer(c), frames);
     applyEqBand(x, BandType::lowShelf, rate, 120, s.low);
@@ -20,21 +23,20 @@ inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, doub
     applyEqBand(x, BandType::highShelf, rate, 8000, s.high);
   }
   if (out.getNumChannels() == 2) applyWidth(out.getWritePointer(0), out.getWritePointer(1), frames, s.width);
-  std::span<float* const> channels(out.getArrayOfWritePointers(), (size_t) out.getNumChannels());
   compress(channels, frames, rate, s.threshold, s.ratio);
   if (s.limit) limitTruePeak(channels, frames, rate, s.ceiling);
   return out;
 }
 
-// Sound controls as knobs, grouped into equalizer, dynamics and stereo.
+// Sound controls as knobs, grouped into equalizer, dynamics, stereo and harshness.
 class MasterPanel : public juce::Component {
 public:
   std::function<void()> onApply, onSwitch;
   MasterPanel() {
-    const char* en[] { "Bass", "Mids", "Highs", "From dB", "Ratio", "Limit", "Width" };
-    const char* de[] { "Bass", "Mitten", "H\xc3\xb6hen", "Ab dB", "Ratio", "Limit", "Breite" };
+    const char* en[] { "Bass", "Mids", "Highs", "From dB", "Ratio", "Limit", "Width", "De-harsh" };
+    const char* de[] { "Bass", "Mitten", "H\xc3\xb6hen", "Ab dB", "Ratio", "Limit", "Breite", "Entsch\xc3\xa4rfen" };
     const double range[count][4] { { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 },
-                                   { -30, 0, 0.5, 0 }, { 1, 8, 0.1, 2 }, { -6, 0, 0.1, -1 }, { 0, 2, 0.05, 1 } };
+                                   { -30, 0, 0.5, 0 }, { 1, 8, 0.1, 2 }, { -6, 0, 0.1, -1 }, { 0, 2, 0.05, 1 }, { 0, 12, 0.5, 0 } };
     // The creation order is also the order in saved projects.
     for (int i = 0; i < count; ++i) {
       auto& s = sliders[i];
@@ -67,14 +69,14 @@ public:
   }
   Settings settings() const {
     return { sliders[0].getValue(), sliders[1].getValue(), sliders[2].getValue(), sliders[3].getValue(),
-             sliders[4].getValue(), sliders[5].getValue(), limiter.getToggleState(), sliders[6].getValue() };
+             sliders[4].getValue(), sliders[5].getValue(), limiter.getToggleState(), sliders[6].getValue(), sliders[7].getValue() };
   }
   bool processed() const { return after.getToggleState(); }
   void setProcessed(bool on) { after.setToggleState(on, juce::dontSendNotification); }
   void setReady(bool audio, bool result) { apply.setEnabled(audio); after.setEnabled(result); }
   void paint(juce::Graphics& g) override {
-    const char* en[] { "Equalizer", "Dynamics", "Stereo" };
-    const char* de[] { "Equalizer", "Dynamik", "Stereo" };
+    const char* en[] { "Equalizer", "Dynamics", "Stereo and highs" };
+    const char* de[] { "Equalizer", "Dynamik", "Stereo und H\xc3\xb6hen" };
     g.setFont(12.0f);
     for (int i = 0; i < 3; ++i) {
       g.setColour(juce::Colour(0xff1f232b));
@@ -91,7 +93,7 @@ public:
     after.setBounds(side.removeFromTop(28));
     split.setBounds(side.removeFromBottom(34));
     const int unit = area.getWidth() / count;
-    const int sizes[] { 3, 3, 1 };
+    const int sizes[] { 3, 3, 2 };
     int index = 0;
     for (int g = 0; g < 3; ++g) {
       groups[g] = area.removeFromLeft(unit * sizes[g]).reduced(3, 0);
@@ -105,7 +107,7 @@ public:
     }
   }
 private:
-  static constexpr int count = 7;
+  static constexpr int count = 8;
   juce::Slider sliders[count];
   juce::Label labels[count];
   juce::ToggleButton limiter, after;
