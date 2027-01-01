@@ -7,9 +7,10 @@
 #include "jtfcl/Refine.h"
 #include "jtfcl/Restore.h"
 #include "jtfcl/Saturation.h"
+#include "jtfcl/Spectral.h"
 #include "jtfcl/Stereo.h"
 namespace jtfcl {
-struct Settings { double low = 0, mid = 0, high = 0, threshold = 0, ratio = 2, ceiling = -1; bool limit = true; double width = 1, deharsh = 0, drive = 0, character = 1, bass = 0, clarity = 0, air = 0, click = 0, hum = 0, clip = 0; };
+struct Settings { double low = 0, mid = 0, high = 0, threshold = 0, ratio = 2, ceiling = -1; bool limit = true; double width = 1, deharsh = 0, drive = 0, character = 1, bass = 0, clarity = 0, air = 0, click = 0, hum = 0, clip = 0, resonance = 0, denoise = 0; };
 inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, double rate, Settings s) {
   juce::AudioBuffer<float> out;
   out.makeCopyOf(in);
@@ -21,6 +22,7 @@ inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, doub
     deClip(x, s.clip);
     deClick(x, s.click);
     deHum(x, rate, s.hum < 0.5 ? 0.0 : s.hum < 1.5 ? 50.0 : 60.0);
+    spectralRepair(x, s.denoise, s.resonance);
   }
   tameHarshness(channels, frames, rate, s.deharsh);
   bassFoundation(channels, frames, rate, s.bass);
@@ -44,12 +46,12 @@ class MasterPanel : public juce::Component {
 public:
   std::function<void()> onApply, onSwitch;
   MasterPanel() {
-    const char* en[] { "Bass", "Mids", "Highs", "From dB", "Ratio", "Limit", "Width", "De-harsh", "Drive", "Type", "Bass base", "Mid clarity", "Air", "De-click", "Hum filter", "De-clip" };
-    const char* de[] { "Bass", "Mitten", "H\xc3\xb6hen", "Ab dB", "Ratio", "Limit", "Breite", "Entsch\xc3\xa4rfen", "Anteil", "Typ", "Bass-Fundament", "Mitten-Klarheit", "Luftigkeit", "Entknacksen", "Brummfilter", "Clip-Reparatur" };
+    const char* en[] { "Bass", "Mids", "Highs", "From dB", "Ratio", "Limit", "Width", "De-harsh", "Drive", "Type", "Bass base", "Mid clarity", "Air", "De-click", "Hum filter", "De-clip", "Resonance", "De-noise" };
+    const char* de[] { "Bass", "Mitten", "H\xc3\xb6hen", "Ab dB", "Ratio", "Limit", "Breite", "Entsch\xc3\xa4rfen", "Anteil", "Typ", "Bass-Fundament", "Mitten-Klarheit", "Luftigkeit", "Entknacksen", "Brummfilter", "Clip-Reparatur", "Resonanzen", "Entrauschen" };
     const double range[count][4] { { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 },
                                    { -30, 0, 0.5, 0 }, { 1, 8, 0.1, 2 }, { -6, 0, 0.1, -1 }, { 0, 2, 0.05, 1 }, { 0, 12, 0.5, 0 },
                                    { 0, 1, 0.05, 0 }, { 1, 4, 1, 1 }, { 0, 1, 0.05, 0 }, { 0, 1, 0.05, 0 }, { 0, 1, 0.05, 0 },
-                                   { 0, 1, 0.05, 0 }, { 0, 2, 1, 0 }, { 0, 1, 0.05, 0 } };
+                                   { 0, 1, 0.05, 0 }, { 0, 2, 1, 0 }, { 0, 1, 0.05, 0 }, { 0, 1, 0.05, 0 }, { 0, 1, 0.05, 0 } };
     // The creation order is also the order in saved projects.
     for (int i = 0; i < count; ++i) {
       auto& s = sliders[i];
@@ -88,7 +90,7 @@ public:
   }
   Settings settings() const {
     auto v = [this](int i) { return sliders[i].getValue(); };
-    return { v(0), v(1), v(2), v(3), v(4), v(5), limiter.getToggleState(), v(6), v(7), v(8), v(9), v(10), v(11), v(12), v(13), v(14), v(15) };
+    return { v(0), v(1), v(2), v(3), v(4), v(5), limiter.getToggleState(), v(6), v(7), v(8), v(9), v(10), v(11), v(12), v(13), v(14), v(15), v(16), v(17) };
   }
   bool processed() const { return after.getToggleState(); }
   void setProcessed(bool on) { after.setToggleState(on, juce::dontSendNotification); }
@@ -118,7 +120,7 @@ public:
       sliders[i].setVisible((i >= firstPage) == second);
       labels[i].setVisible((i >= firstPage) == second);
     }
-    const int pages[2][4] { { 3, 3, 2, 2 }, { 3, 3, 0, 0 } };
+    const int pages[2][4] { { 3, 3, 2, 2 }, { 3, 5, 0, 0 } };
     const int unit = area.getWidth() / (second ? count - firstPage : firstPage);
     int index = second ? firstPage : 0;
     for (int g = 0; g < 4; ++g) {
@@ -133,7 +135,7 @@ public:
     }
   }
 private:
-  static constexpr int count = 16, firstPage = 10;
+  static constexpr int count = 18, firstPage = 10;
   juce::Slider sliders[count];
   juce::Label labels[count];
   juce::ToggleButton limiter, after, more;
