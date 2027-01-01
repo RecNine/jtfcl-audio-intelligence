@@ -1,6 +1,7 @@
 #include "jtfcl/Compressor.h"
 #include "jtfcl/Gain.h"
 #include "jtfcl/Mastering.h"
+#include "jtfcl/Saturation.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -45,5 +46,18 @@ int main() {
   float* o[] { off.data() };
   jtfcl::compress(o, off.size(), 48000, 0, 4);
   CHECK(off.back() == 0.8f);
+  // Saturation: unity gain for quiet signals, no shift in time, no DC offset.
+  for (int c = 1; c <= 4; ++c) {
+    const auto type = static_cast<jtfcl::Character>(c);
+    auto quiet = sine(1000, 0.001f);
+    const auto original = quiet;
+    jtfcl::saturate(quiet, 48000, type, 0.5);
+    for (std::size_t i = 24000; i < 24100; ++i) CHECK(std::abs(quiet[i] - original[i]) < 0.00003f);
+    auto loud = sine(1000, 0.8f);
+    jtfcl::saturate(loud, 48000, type, 1.0);
+    double dc = 0;
+    for (std::size_t i = 24000; i < 48000; ++i) dc += loud[i];
+    CHECK(std::abs(dc / 24000) < 0.002 && tailPeak(loud) < 0.8f);
+  }
   std::puts("OK");
 }
