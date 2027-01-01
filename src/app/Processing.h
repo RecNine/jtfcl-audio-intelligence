@@ -5,15 +5,23 @@
 #include "jtfcl/Harshness.h"
 #include "jtfcl/Mastering.h"
 #include "jtfcl/Refine.h"
+#include "jtfcl/Restore.h"
 #include "jtfcl/Saturation.h"
 #include "jtfcl/Stereo.h"
 namespace jtfcl {
-struct Settings { double low = 0, mid = 0, high = 0, threshold = 0, ratio = 2, ceiling = -1; bool limit = true; double width = 1, deharsh = 0, drive = 0, character = 1, bass = 0, clarity = 0, air = 0; };
+struct Settings { double low = 0, mid = 0, high = 0, threshold = 0, ratio = 2, ceiling = -1; bool limit = true; double width = 1, deharsh = 0, drive = 0, character = 1, bass = 0, clarity = 0, air = 0, click = 0, hum = 0, clip = 0; };
 inline juce::AudioBuffer<float> process(const juce::AudioBuffer<float>& in, double rate, Settings s) {
   juce::AudioBuffer<float> out;
   out.makeCopyOf(in);
   const auto frames = (size_t) out.getNumSamples();
   std::span<float* const> channels(out.getArrayOfWritePointers(), (size_t) out.getNumChannels());
+  // Restoration comes first, before any sound shaping.
+  for (int c = 0; c < out.getNumChannels(); ++c) {
+    std::span<float> x(out.getWritePointer(c), frames);
+    deClip(x, s.clip);
+    deClick(x, s.click);
+    deHum(x, rate, s.hum < 0.5 ? 0.0 : s.hum < 1.5 ? 50.0 : 60.0);
+  }
   tameHarshness(channels, frames, rate, s.deharsh);
   bassFoundation(channels, frames, rate, s.bass);
   for (int c = 0; c < out.getNumChannels(); ++c) {
@@ -36,11 +44,12 @@ class MasterPanel : public juce::Component {
 public:
   std::function<void()> onApply, onSwitch;
   MasterPanel() {
-    const char* en[] { "Bass", "Mids", "Highs", "From dB", "Ratio", "Limit", "Width", "De-harsh", "Drive", "Type", "Bass base", "Mid clarity", "Air" };
-    const char* de[] { "Bass", "Mitten", "H\xc3\xb6hen", "Ab dB", "Ratio", "Limit", "Breite", "Entsch\xc3\xa4rfen", "Anteil", "Typ", "Bass-Fundament", "Mitten-Klarheit", "Luftigkeit" };
+    const char* en[] { "Bass", "Mids", "Highs", "From dB", "Ratio", "Limit", "Width", "De-harsh", "Drive", "Type", "Bass base", "Mid clarity", "Air", "De-click", "Hum filter", "De-clip" };
+    const char* de[] { "Bass", "Mitten", "H\xc3\xb6hen", "Ab dB", "Ratio", "Limit", "Breite", "Entsch\xc3\xa4rfen", "Anteil", "Typ", "Bass-Fundament", "Mitten-Klarheit", "Luftigkeit", "Entknacksen", "Brummfilter", "Clip-Reparatur" };
     const double range[count][4] { { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 }, { -12, 12, 0.5, 0 },
                                    { -30, 0, 0.5, 0 }, { 1, 8, 0.1, 2 }, { -6, 0, 0.1, -1 }, { 0, 2, 0.05, 1 }, { 0, 12, 0.5, 0 },
-                                   { 0, 1, 0.05, 0 }, { 1, 4, 1, 1 }, { 0, 1, 0.05, 0 }, { 0, 1, 0.05, 0 }, { 0, 1, 0.05, 0 } };
+                                   { 0, 1, 0.05, 0 }, { 1, 4, 1, 1 }, { 0, 1, 0.05, 0 }, { 0, 1, 0.05, 0 }, { 0, 1, 0.05, 0 },
+                                   { 0, 1, 0.05, 0 }, { 0, 2, 1, 0 }, { 0, 1, 0.05, 0 } };
     // The creation order is also the order in saved projects.
     for (int i = 0; i < count; ++i) {
       auto& s = sliders[i];
@@ -52,6 +61,9 @@ public:
       if (i == 9) s.textFromValueFunction = [](double v) {
         const char* names[] { "Tube", "Tape", "Transformer", "Console" };
         return juce::String(names[juce::jlimit(0, 3, juce::roundToInt(v) - 1)]);
+      };
+      if (i == 14) s.textFromValueFunction = [](double v) {
+        return v < 0.5 ? tr2("Off", "Aus") : juce::String(v < 1.5 ? "50 Hz" : "60 Hz");
       };
       s.setValue(range[i][3]);
       s.updateText();
@@ -76,21 +88,22 @@ public:
   }
   Settings settings() const {
     auto v = [this](int i) { return sliders[i].getValue(); };
-    return { v(0), v(1), v(2), v(3), v(4), v(5), limiter.getToggleState(), v(6), v(7), v(8), v(9), v(10), v(11), v(12) };
+    return { v(0), v(1), v(2), v(3), v(4), v(5), limiter.getToggleState(), v(6), v(7), v(8), v(9), v(10), v(11), v(12), v(13), v(14), v(15) };
   }
   bool processed() const { return after.getToggleState(); }
   void setProcessed(bool on) { after.setToggleState(on, juce::dontSendNotification); }
   void setReady(bool audio, bool result) { apply.setEnabled(audio); after.setEnabled(result); }
   void paint(juce::Graphics& g) override {
-    const char* en[] { "Equalizer", "Dynamics", "Stereo, highs", "Analog character" };
-    const char* de[] { "Equalizer", "Dynamik", "Stereo, H\xc3\xb6hen", "Analog-Charakter" };
+    const char* en[] { "Equalizer", "Dynamics", "Stereo, highs", "Analog character", "Refinement", "Restoration" };
+    const char* de[] { "Equalizer", "Dynamik", "Stereo, H\xc3\xb6hen", "Analog-Charakter", "Verfeinerung", "Restaurierung" };
     g.setFont(12.0f);
-    for (int i = 0; i < (more.getToggleState() ? 1 : 4); ++i) {
+    const bool second = more.getToggleState();
+    for (int i = 0; i < (second ? 2 : 4); ++i) {
+      const int title = second ? 4 + i : i;
       g.setColour(juce::Colour(0xff1f232b));
       g.fillRoundedRectangle(groups[i].toFloat(), 8.0f);
       g.setColour(juce::Colours::grey);
-      g.drawText(more.getToggleState() ? tr2("Refinement", "Verfeinerung") : tr2(en[i], de[i]),
-                 groups[i].reduced(8, 1).removeFromTop(14), juce::Justification::centredLeft);
+      g.drawText(tr2(en[title], de[title]), groups[i].reduced(8, 1).removeFromTop(14), juce::Justification::centredLeft);
     }
   }
   void resized() override {
@@ -105,7 +118,7 @@ public:
       sliders[i].setVisible((i >= firstPage) == second);
       labels[i].setVisible((i >= firstPage) == second);
     }
-    const int pages[2][4] { { 3, 3, 2, 2 }, { 3, 0, 0, 0 } };
+    const int pages[2][4] { { 3, 3, 2, 2 }, { 3, 3, 0, 0 } };
     const int unit = area.getWidth() / (second ? count - firstPage : firstPage);
     int index = second ? firstPage : 0;
     for (int g = 0; g < 4; ++g) {
@@ -120,7 +133,7 @@ public:
     }
   }
 private:
-  static constexpr int count = 13, firstPage = 10;
+  static constexpr int count = 16, firstPage = 10;
   juce::Slider sliders[count];
   juce::Label labels[count];
   juce::ToggleButton limiter, after, more;
