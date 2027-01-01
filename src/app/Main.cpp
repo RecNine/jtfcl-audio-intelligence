@@ -5,6 +5,9 @@
 #include "Report.h"
 #include "SettingsStore.h"
 #include <optional>
+#if JTFCL_HAS_SEPARATION
+ #include "SeparateSong.h"
+#endif
 #if JTFCL_HAS_LOGO
  #include <BinaryData.h>
 #endif
@@ -20,12 +23,26 @@ public:
     loadLogo();
     import.setButtonText(tr2("1  Import audio", "1  Audio importieren"));
     details.setButtonText(tr2("2  Analysis report", "2  Analysebericht"));
-    render.setButtonText(tr2("3  Export WAV", "3  WAV exportieren"));
+    split.setButtonText(tr2("3  Separate vocals", "3  Vocal trennen"));
+    render.setButtonText(tr2("4  Export WAV", "4  WAV exportieren"));
     open.setButtonText(tr2("Open project", "Projekt \xc3\xb6" "ffnen"));
     save.setButtonText(tr2("Save project", "Projekt speichern"));
     play.setButtonText(tr2("Play", "Abspielen"));
     for (auto* b : buttons()) addAndMakeVisible(b);
     addAndMakeVisible(panel);
+#if JTFCL_HAS_SEPARATION
+    // Separation is a step on the left now: hide the second button inside the panel (all but "Apply").
+    bool first = true;
+    for (auto* child : panel.getChildren())
+      if (auto* b = dynamic_cast<TextButton*>(child)) { if (!first) b->setVisible(false); first = false; }
+    split.onClick = [this] {
+      const File song(project.sourcePath);
+      if (project.watermarkId.isNotEmpty() && song.existsAsFile()) jtfcl::separateSong(song);
+      else jtfcl::startSeparation();
+    };
+#else
+    split.setVisible(false);
+#endif
     panel.onApply = [this] { applyProcessing(); };
     panel.onSwitch = [this] { switchMonitor(); };
     import.onClick = [this] { choose("*.wav;*.aif;*.aiff;*.flac;*.mp3", false, [this](File f) { askSeparation(f); }); };
@@ -39,7 +56,6 @@ public:
       loadAsync(File(p.sourcePath), [this, f, p](jtfcl::AudioData d) {
         project = p;
         projectFile = f;
-        separationWanted = false;
         registry.reserve(p.watermarkId);
         registry.linkProject(p.watermarkId, f);
         jtfcl::restoreSettings(panel, f);
@@ -74,7 +90,7 @@ public:
     save.setBounds(top.removeFromRight(160));
     top.removeFromRight(8);
     open.setBounds(top.removeFromRight(160));
-    for (auto* b : { &import, &details, &render }) {
+    for (auto* b : { &import, &details, &split, &render }) {
       b->setBounds(a.side.removeFromTop(48));
       a.side.removeFromTop(8);
     }
@@ -104,8 +120,6 @@ public:
     auto status = loading ? tr2("Working...", "Bitte warten...")
                 : project.watermarkId.isEmpty() ? tr2("No audio loaded", "Keine Audiodatei geladen")
                 : File(project.sourcePath).getFileName() + "   " + project.watermarkId;
-    if (separationWanted && !loading)
-      status << "   " << tr2("[Separation noted, not yet available]", "[Trennung vorgemerkt, noch nicht verf\xc3\xbc" "gbar]");
     auto text = a.bar.reduced(8, 4).withTrimmedLeft(146);
     g.setFont(13.0f);
     g.setColour(Colours::white);
@@ -130,7 +144,7 @@ private:
     a.spec = r;
     return a;
   }
-  std::array<TextButton*, 6> buttons() { return { &import, &details, &render, &open, &save, &play }; }
+  std::array<TextButton*, 7> buttons() { return { &import, &details, &split, &render, &open, &save, &play }; }
   void changeListenerCallback(ChangeBroadcaster*) override {
     play.setButtonText(playback.playing() ? tr2("Stop", "Stopp") : tr2("Play", "Abspielen"));
     repaint();
@@ -184,12 +198,13 @@ private:
       });
     });
   }
-  // Asked before every import. The separation itself is not implemented yet.
+  // Asked before every import.
   void askSeparation(File file) {
+#if JTFCL_HAS_SEPARATION
     const auto options = MessageBoxOptions()
       .withTitle(tr2("Separate vocals and instrumental?", "Vocal und Instrumental trennen?"))
-      .withMessage(tr2("Separation is not available yet. Your choice is only noted for now.",
-                       "Die Trennung ist noch nicht verf\xc3\xbc" "gbar. Deine Wahl wird vorerst nur vorgemerkt."))
+      .withMessage(tr2("The song is loaded first, then you choose what to export.",
+                       "Der Song wird geladen, danach w\xc3\xa4hlst du, was exportiert wird."))
       .withButton(tr2("Yes", "Ja"))
       .withButton(tr2("No", "Nein"))
       .withButton(tr2("Cancel", "Abbrechen"));
@@ -197,6 +212,9 @@ private:
       if (safe == nullptr || choice == 0) return;
       safe->importFile(file, choice == 1);
     });
+#else
+    importFile(file, false);
+#endif
   }
   void importFile(File f, bool separate) {
     loadAsync(f, [this, f, separate](jtfcl::AudioData d) {
@@ -205,8 +223,12 @@ private:
       project = { id, f.getFullPathName(), d.sampleRate, d.bits, d.buffer.getNumChannels() };
       project.name = f.getFileNameWithoutExtension();
       projectFile = File();
-      separationWanted = separate;
       show(std::move(d));
+#if JTFCL_HAS_SEPARATION
+      if (separate) jtfcl::separateSong(f);
+#else
+      ignoreUnused(separate);
+#endif
     });
   }
   // Turns the dark-on-light logo into white-on-transparent for the dark theme.
@@ -229,7 +251,7 @@ private:
   }
   void setLoading(bool busy) {
     loading = busy;
-    import.setEnabled(!busy); open.setEnabled(!busy);
+    import.setEnabled(!busy); open.setEnabled(!busy); split.setEnabled(!busy);
     enableFileButtons(!busy && project.watermarkId.isNotEmpty());
     repaint();
   }
@@ -289,7 +311,7 @@ private:
   AudioFormatManager formats;
   AudioThumbnailCache cache { 2 };
   AudioThumbnail thumb { 512, formats, cache };
-  TextButton import, open, play, details, save, render;
+  TextButton import, open, play, details, save, render, split;
   jtfcl::MasterPanel panel;
   std::unique_ptr<FileChooser> chooser;
   jtfcl::AudioData audio;
@@ -302,7 +324,7 @@ private:
   String resultText;
   File projectFile;
   Image logo;
-  bool loading = false, separationWanted = false;
+  bool loading = false;
   ThreadPool pool { 1 }; // declared last: stops before other members are destroyed
 };
 class Window : public DocumentWindow {
