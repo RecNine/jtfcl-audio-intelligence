@@ -1,6 +1,7 @@
 #include "jtfcl/Compressor.h"
 #include "jtfcl/Gain.h"
 #include "jtfcl/Mastering.h"
+#include "jtfcl/Restore.h"
 #include "jtfcl/Saturation.h"
 #include <array>
 #include <cmath>
@@ -59,5 +60,17 @@ int main() {
     for (std::size_t i = 24000; i < 48000; ++i) dc += loud[i];
     CHECK(std::abs(dc / 24000) < 0.002 && tailPeak(loud) < 0.8f);
   }
+  // Restoration: click removed, hum suppressed, clipped tops rebuilt.
+  auto click = sine(220, 0.3f);
+  click[30000] += 0.6f;
+  jtfcl::deClick(click, 0.5);
+  CHECK(std::abs(click[30000] - sine(220, 0.3f)[30000]) < 0.02f);
+  auto hum = sine(50, 0.5f);
+  jtfcl::deHum(hum, 48000, 50);
+  CHECK(jtfcl::samplePeak(std::span(hum).subspan(40000)) < 0.05f);
+  auto clipped = sine(220, 1.4f);
+  for (float& v : clipped) v = std::clamp(v, -1.0f, 1.0f);
+  jtfcl::deClip(clipped, 1.0);
+  CHECK(tailPeak(clipped) > 1.15f && tailPeak(clipped) < 1.6f);
   std::puts("OK");
 }
