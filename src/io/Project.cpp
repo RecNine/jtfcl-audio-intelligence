@@ -1,4 +1,5 @@
 #include "Project.h"
+#include "jtfcl/Watermark.h"
 #include <sqlite3.h>
 #include <stdexcept>
 #if JUCE_WINDOWS
@@ -74,6 +75,10 @@ void IdRegistry::linkProject(const juce::String& id, const juce::File& f) {
 juce::String IdRegistry::idFor(const juce::File& f) {
   return query(db, "SELECT id FROM projects WHERE path = ?", f.getFullPathName());
 }
+static juce::String audioId(const juce::AudioBuffer<float>& b) {
+  const auto found = watermark::detect({ b.getArrayOfReadPointers(), (size_t) b.getNumChannels() }, (size_t) b.getNumSamples());
+  return found ? "jtfcl-" + juce::String((juce::int64) *found).paddedLeft('0', 12) : juce::String();
+}
 AudioData loadAudio(const juce::File& file) {
   juce::AudioFormatManager fm;
   fm.registerBasicFormats();
@@ -85,12 +90,19 @@ AudioData loadAudio(const juce::File& file) {
   require(r->read(&d.buffer, 0, d.buffer.getNumSamples(), 0, true, true), "Read error");
   d.metadata = r->metadataValues;
   const auto ref = d.metadata[juce::WavAudioFormat::bwavOriginatorRef];
-  if (isWatermarkId(ref)) d.watermarkId = ref;
+  // Metadata first; without it, look for the audio watermark.
+  d.watermarkId = isWatermarkId(ref) ? ref : audioId(d.buffer);
   return d;
 }
 void exportWav(const AudioData& d, const juce::File& target, const juce::File& source, int bits, const juce::String& id) {
   require(target != source, "The original file must not be overwritten");
   require(bits == 16 || bits == 24 || bits == 32, "Invalid bit depth");
+  juce::AudioBuffer<float> buffer;
+  buffer.makeCopyOf(d.buffer);
+  // Never added twice. Very short clips get the metadata only.
+  if (id.isNotEmpty() && id.length() == 18 && isWatermarkId(id) && audioId(buffer) != id)
+    watermark::embed({ buffer.getArrayOfWritePointers(), (size_t) buffer.getNumChannels() }, (size_t) buffer.getNumSamples(),
+                     (std::uint64_t) id.substring(6).getLargeIntValue());
   juce::TemporaryFile tmp(target);
   {
     std::unique_ptr<juce::OutputStream> out(tmp.getFile().createOutputStream());
@@ -104,10 +116,10 @@ void exportWav(const AudioData& d, const juce::File& target, const juce::File& s
       if (meta[juce::WavAudioFormat::bwavOriginator].isEmpty())
         meta.set(juce::WavAudioFormat::bwavOriginator, "JTFCL");
     }
-    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(out.get(), d.sampleRate, (unsigned) d.buffer.getNumChannels(), bits, meta, 0));
+    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(out.get(), d.sampleRate, (unsigned) buffer.getNumChannels(), bits, meta, 0));
     require(w != nullptr, "Cannot create WAV writer");
     out.release(); // writer owns the stream
-    require(w->writeFromAudioSampleBuffer(d.buffer, 0, d.buffer.getNumSamples()), "Write error");
+    require(w->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples()), "Write error");
   }
   require(tmp.overwriteTargetFileWithTemporary(), "Cannot replace target");
 }
