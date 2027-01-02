@@ -1,6 +1,5 @@
-# Projektstatus (01.01.2027)
+# Projektstatus (02.01.2027)
 **Ziel:** Prototyp zur eigenen Nutzung. Klang- und Messfeinabstimmung erst, wenn alle Funktionen fertig sind.
-**Fertig:** Analyse und Bericht, Wiedergabe, Klangmodule, Restaurierung, Vocal-Trennung mit Abhören, Projekte mit Reglerwerten, 12 Mastering-Profile, Ausgangspegel.
-**Tests:** Linux x86_64: 3/3 automatische Tests, Profilwahl per Klick geprüft. macOS Intel: Module seit der Trennung noch nicht manuell getestet.
-**Offen Phase 6:** automatischer Vorschlag aus der Analyse, Artefakterkennung im Bericht, Final Master Report. Profilwerte sind ungehörte Startwerte.
-**Danach:** Audio-Watermark (7), Presets und Stapelverarbeitung (8), Feinabstimmung und alle Plattform-Builds.
+**Fertig:** Analyse, Bericht und Abschlussbericht, Wiedergabe, Klangmodule, Restaurierung, Vocal-Trennung mit Abhören, Projekte mit Reglerwerten, Mastering-Profile, automatischer Vorschlag mit Artefakthinweisen (Faustregeln, kein KI-Modell).
+**Tests:** Linux x86_64: 3/3 automatische Tests, Vorschlagsfenster per Klick geprüft. Vorschlagsregeln ohne automatischen Test. macOS Intel: Module seit der Trennung noch nicht manuell getestet.
+**Als Nächstes:** Audio-Watermark (Phase 7), Presets und Stapelverarbeitung (Phase 8), Feinabstimmung und alle Plattform-Builds.
