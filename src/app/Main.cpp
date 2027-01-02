@@ -4,6 +4,7 @@
 #include "Project.h"
 #include "Report.h"
 #include "SettingsStore.h"
+#include "Suggest.h"
 #include <optional>
 #if JTFCL_HAS_SEPARATION
  #include "SeparateSong.h"
@@ -28,13 +29,10 @@ public:
     open.setButtonText(tr2("Open project", "Projekt \xc3\xb6" "ffnen"));
     save.setButtonText(tr2("Save project", "Projekt speichern"));
     play.setButtonText(tr2("Play", "Abspielen"));
+    advise.setButtonText(tr2("Suggest settings", "Vorschlag erstellen"));
     for (auto* b : buttons()) addAndMakeVisible(b);
     addAndMakeVisible(panel);
 #if JTFCL_HAS_SEPARATION
-    // Separation is a step on the left now: hide the second button inside the panel (all but "Apply").
-    bool first = true;
-    for (auto* child : panel.getChildren())
-      if (auto* b = dynamic_cast<TextButton*>(child)) { if (!first) b->setVisible(false); first = false; }
     split.onClick = [this] {
       const File song(project.sourcePath);
       if (project.watermarkId.isNotEmpty() && song.existsAsFile()) jtfcl::separateSong(song);
@@ -45,6 +43,7 @@ public:
 #endif
     panel.onApply = [this] { applyProcessing(); };
     panel.onSwitch = [this] { switchMonitor(); };
+    advise.onClick = [this] { showSuggestion(); };
     import.onClick = [this] { choose("*.wav;*.aif;*.aiff;*.flac;*.mp3", false, [this](File f) { askSeparation(f); }); };
     open.onClick = [this] { choose("*.jtfcl", false, [this](File f) {
       auto p = jtfcl::Project::load(f);
@@ -95,7 +94,9 @@ public:
       a.side.removeFromTop(8);
     }
     panel.setBounds(a.knobs);
-    play.setBounds(a.bar.reduced(8).removeFromLeft(130));
+    auto bar = a.bar.reduced(8);
+    play.setBounds(bar.removeFromLeft(130));
+    advise.setBounds(bar.removeFromRight(180));
   }
   void paint(Graphics& g) override {
     auto a = areas();
@@ -120,7 +121,7 @@ public:
     auto status = loading ? tr2("Working...", "Bitte warten...")
                 : project.watermarkId.isEmpty() ? tr2("No audio loaded", "Keine Audiodatei geladen")
                 : File(project.sourcePath).getFileName() + "   " + project.watermarkId;
-    auto text = a.bar.reduced(8, 4).withTrimmedLeft(146);
+    auto text = a.bar.reduced(8, 4).withTrimmedLeft(146).withTrimmedRight(190);
     g.setFont(13.0f);
     g.setColour(Colours::white);
     g.drawFittedText(result && !loading ? status + "\n" + resultText : status, text, Justification::centredLeft, 2);
@@ -144,10 +145,21 @@ private:
     a.spec = r;
     return a;
   }
-  std::array<TextButton*, 7> buttons() { return { &import, &details, &split, &render, &open, &save, &play }; }
+  std::array<TextButton*, 8> buttons() { return { &import, &details, &split, &render, &open, &save, &play, &advise }; }
   void changeListenerCallback(ChangeBroadcaster*) override {
     play.setButtonText(playback.playing() ? tr2("Stop", "Stopp") : tr2("Play", "Abspielen"));
     repaint();
+  }
+  // Nothing changes until the proposal is accepted; the knobs stay editable afterwards.
+  void showSuggestion() {
+    if (!analysis) return;
+    const auto proposal = jtfcl::suggest(*analysis, spectrum, audio.sampleRate);
+    const auto options = MessageBoxOptions().withTitle(tr2("Suggestion", "Vorschlag")).withMessage(proposal.reasons)
+      .withButton(tr2("Set knobs", "Regler einstellen"))
+      .withButton(tr2("Cancel", "Abbrechen"));
+    AlertWindow::showAsync(options, [safe = Component::SafePointer<Home>(this), proposal](int choice) {
+      if (safe != nullptr && choice == 1) jtfcl::applyProposal(safe->panel, proposal);
+    });
   }
   void applyProcessing() {
     if (playback.playing()) playback.toggle();
@@ -158,10 +170,12 @@ private:
       auto out = std::make_shared<AudioBuffer<float>>(jtfcl::process(*input, rate, settings));
       const auto report = jtfcl::analyseAudio({ out->getArrayOfReadPointers(), (size_t) out->getNumChannels() },
                                               (size_t) out->getNumSamples(), rate);
-      MessageManager::callAsync([safe, out, report] {
+      auto bins = std::make_shared<std::vector<float>>(jtfcl::averageSpectrum(*out));
+      MessageManager::callAsync([safe, out, report, bins] {
         if (safe == nullptr) return;
         safe->result = std::move(*out);
-        safe->resultLufs = report.integratedLufs;
+        safe->resultReport = report;
+        safe->resultSpectrum = std::move(*bins);
         safe->resultText = tr2("Processed: ", "Bearbeitet: ")
           + (report.integratedLufs ? String(*report.integratedLufs, 1) : String("-")) + " LUFS, True Peak " + String(report.truePeakDb, 1) + " dBTP";
         safe->panel.setProcessed(true);
@@ -177,16 +191,19 @@ private:
     const bool after = panel.processed();
     AudioBuffer<float> monitor;
     monitor.makeCopyOf(after ? *result : audio.buffer);
-    if (analysis && analysis->integratedLufs && resultLufs) {
-      const double louder = (*resultLufs - *analysis->integratedLufs) * (after ? 1.0 : -1.0);
+    if (analysis && analysis->integratedLufs && resultReport && resultReport->integratedLufs) {
+      const double louder = (*resultReport->integratedLufs - *analysis->integratedLufs) * (after ? 1.0 : -1.0);
       if (louder > 0) monitor.applyGain(jtfcl::dbToLinear((float) -louder));
     }
     playback.load(monitor, audio.sampleRate);
     repaint();
   }
+  // Shows the final master report while the processed version is selected.
   void showReport() {
     if (!analysis) return;
-    const auto text = jtfcl::makeReport(File(project.sourcePath).getFileName(), *analysis, spectrum, audio.sampleRate);
+    const bool final = panel.processed() && result && resultReport;
+    const auto name = File(project.sourcePath).getFileName() + (final ? tr2(" (processed)", " (bearbeitet)") : String());
+    const auto text = jtfcl::makeReport(name, final ? *resultReport : *analysis, final ? resultSpectrum : spectrum, audio.sampleRate);
     const auto options = MessageBoxOptions().withTitle(tr2("Analysis report", "Analysebericht")).withMessage(text)
       .withButton(tr2("Save as text", "Als Text speichern"))
       .withButton(tr2("Close", "Schlie\xc3\x9f" "en"));
@@ -246,7 +263,7 @@ private:
 #endif
   }
   void enableFileButtons(bool on) {
-    for (auto* b : { &play, &details, &save, &render }) b->setEnabled(on);
+    for (auto* b : { &play, &details, &save, &render, &advise }) b->setEnabled(on);
     panel.setReady(on, on && result.has_value());
   }
   void setLoading(bool busy) {
@@ -311,16 +328,15 @@ private:
   AudioFormatManager formats;
   AudioThumbnailCache cache { 2 };
   AudioThumbnail thumb { 512, formats, cache };
-  TextButton import, open, play, details, save, render, split;
+  TextButton import, open, play, details, save, render, split, advise;
   jtfcl::MasterPanel panel;
   std::unique_ptr<FileChooser> chooser;
   jtfcl::AudioData audio;
   jtfcl::Project project;
   jtfcl::Playback playback;
-  std::vector<float> spectrum;
-  std::optional<jtfcl::AnalysisReport> analysis;
+  std::vector<float> spectrum, resultSpectrum;
+  std::optional<jtfcl::AnalysisReport> analysis, resultReport;
   std::optional<AudioBuffer<float>> result;
-  std::optional<double> resultLufs;
   String resultText;
   File projectFile;
   Image logo;
